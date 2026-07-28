@@ -96,18 +96,23 @@ export default async function CatalogPage({
             action={createFamilyAction}
             className="mt-4 flex max-w-2xl flex-wrap gap-3"
           >
-            <input
-              name="name"
-              required
-              placeholder="Family name (e.g. BPC-157)"
-              className={`${inputClass} flex-1`}
-            />
-            <input
-              name="description"
-              placeholder="Description (optional)"
-              className={`${inputClass} flex-1`}
-            />
-            <button className={buttonClass}>Create family</button>
+            <label className="flex-1 text-xs font-medium text-slate-600">
+              Family name
+              <input
+                name="name"
+                required
+                placeholder="e.g. BPC-157"
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+            <label className="flex-1 text-xs font-medium text-slate-600">
+              Description (optional)
+              <input
+                name="description"
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+            <button className={`${buttonClass} self-end`}>Create family</button>
           </form>
         ) : null}
       </Card>
@@ -166,51 +171,63 @@ export default async function CatalogPage({
         {canManage && componentSkus.length ? (
           <form action={createBundleAction} className="mt-4 max-w-2xl space-y-3">
             <div className="flex flex-wrap gap-3">
-              <input
-                name="name"
-                required
-                placeholder="Bundle name (e.g. Recovery Stack)"
-                className={`${inputClass} flex-1`}
-              />
-              <input
-                name="skuCode"
-                required
-                placeholder="Bundle SKU code"
-                className={inputClass}
-              />
-              <input
-                name="basePrice"
-                required
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="Price"
-                className={inputClass}
-              />
+              <label className="flex-1 text-xs font-medium text-slate-600">
+                Bundle name
+                <input
+                  name="name"
+                  required
+                  placeholder="e.g. Recovery Stack"
+                  className={`${inputClass} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600">
+                Bundle SKU code
+                <input
+                  name="skuCode"
+                  required
+                  placeholder="e.g. RECOVERY-STACK"
+                  className={`${inputClass} mt-1`}
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600">
+                Price $
+                <input
+                  name="basePrice"
+                  required
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  className={`${inputClass} mt-1`}
+                />
+              </label>
             </div>
             {[0, 1, 2].map((index) => (
               <div key={index} className="flex gap-3">
-                <select
-                  name="componentSkuId"
-                  defaultValue=""
-                  className="flex-1 rounded-md border border-slate-300 px-2 py-2 text-sm"
-                >
-                  <option value="">
-                    {index === 0 ? "Component SKU…" : "Optional component…"}
-                  </option>
-                  {componentSkus.map((sku) => (
-                    <option key={sku.id} value={sku.id}>
-                      {sku.name} ({sku.skuCode})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  name="componentQty"
-                  type="number"
-                  min="1"
-                  defaultValue="1"
-                  className={`${inputClass} w-24`}
-                />
+                <label className="flex-1 text-xs font-medium text-slate-600">
+                  {index === 0 ? "Component" : "Optional component"}
+                  <select
+                    name="componentSkuId"
+                    defaultValue=""
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-2 text-sm"
+                  >
+                    <option value="">Select SKU…</option>
+                    {componentSkus.map((sku) => (
+                      <option key={sku.id} value={sku.id}>
+                        {sku.name} ({sku.skuCode})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  Qty
+                  <input
+                    name="componentQty"
+                    type="number"
+                    min="1"
+                    defaultValue="1"
+                    className={`${inputClass} mt-1 w-24`}
+                  />
+                </label>
               </div>
             ))}
             <button className={buttonClass}>Create bundle</button>

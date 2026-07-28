@@ -104,52 +104,69 @@ export default async function FamilyEditorPage({
         <form action={updateFamilyAction} className="max-w-2xl space-y-3">
           <input type="hidden" name="familyId" value={family.id} />
           <div className="flex gap-3">
-            <input
-              name="name"
-              defaultValue={family.name}
-              className={`${inputClass} flex-1`}
-            />
-            <select
-              name="status"
-              defaultValue={family.status}
-              className="rounded-md border border-slate-300 px-2 py-2 text-sm"
-            >
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {status.replace("_", " ")}
-                </option>
-              ))}
-            </select>
+            <label className="flex-1 text-xs font-medium text-slate-600">
+              Family name
+              <input
+                name="name"
+                defaultValue={family.name}
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-600">
+              Status
+              <select
+                name="status"
+                defaultValue={family.status}
+                className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-2 text-sm"
+              >
+                {STATUS_OPTIONS.map((status) => (
+                  <option key={status} value={status}>
+                    {status.replace("_", " ")}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-          <textarea
-            name="description"
-            rows={2}
-            defaultValue={family.description ?? ""}
-            placeholder="Description"
-            className={inputClass}
-          />
-          <input
-            name="tags"
-            defaultValue={family.tagAssignments
-              .map((assignment) => assignment.tag.name)
-              .join(", ")}
-            placeholder="Tags (comma-separated)"
-            className={inputClass}
-          />
-          <input
-            name="synonyms"
-            defaultValue={family.synonyms.map((synonym) => synonym.term).join(", ")}
-            placeholder="Search synonyms (comma-separated, e.g. TB500, Thymosin Beta-4)"
-            className={inputClass}
-          />
-          <input
-            name="ingredients"
-            defaultValue={family.ingredients
-              .map((assignment) => assignment.ingredient.name)
-              .join(", ")}
-            placeholder="Ingredients (comma-separated)"
-            className={inputClass}
-          />
+          <label className="block text-xs font-medium text-slate-600">
+            Description
+            <textarea
+              name="description"
+              rows={2}
+              defaultValue={family.description ?? ""}
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Tags (comma-separated)
+            <input
+              name="tags"
+              defaultValue={family.tagAssignments
+                .map((assignment) => assignment.tag.name)
+                .join(", ")}
+              placeholder="e.g. BPC157, recovery"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Search synonyms (comma-separated)
+            <input
+              name="synonyms"
+              defaultValue={family.synonyms.map((synonym) => synonym.term).join(", ")}
+              placeholder="e.g. TB500, Thymosin Beta-4"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Ingredients (comma-separated)
+            <input
+              name="ingredients"
+              defaultValue={family.ingredients
+                .map((assignment) => assignment.ingredient.name)
+                .join(", ")}
+              placeholder="e.g. BPC-157"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
           <button className={buttonClass}>Save family</button>
         </form>
       </Card>
@@ -202,23 +219,57 @@ export default async function FamilyEditorPage({
           className="mt-4 grid max-w-3xl grid-cols-2 gap-3 md:grid-cols-4"
         >
           <input type="hidden" name="familyId" value={family.id} />
-          <input
-            name="name"
-            required
-            placeholder={`Name (e.g. ${family.name} 10mg)`}
-            className={`${inputClass} col-span-2`}
-          />
-          <input name="skuCode" required placeholder="SKU code" className={inputClass} />
-          <input name="variantLabel" placeholder="Variant label" className={inputClass} />
-          <input name="strength" placeholder="Strength (e.g. 10mg)" className={inputClass} />
-          <input name="vialSize" placeholder="Vial size (e.g. 3ml)" className={inputClass} />
-          <input
-            name="quantityOnHand"
-            type="number"
-            min="0"
-            placeholder="Qty on hand"
-            className={inputClass}
-          />
+          <label className="col-span-2 text-xs font-medium text-slate-600">
+            Display name
+            <input
+              name="name"
+              required
+              placeholder={`e.g. ${family.name} 10mg`}
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            SKU code
+            <input
+              name="skuCode"
+              required
+              placeholder="e.g. BPC157-10MG"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Variant label
+            <input
+              name="variantLabel"
+              placeholder="e.g. 10mg"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Strength
+            <input
+              name="strength"
+              placeholder="e.g. 10mg"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Vial size
+            <input
+              name="vialSize"
+              placeholder="e.g. 3ml"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Qty on hand
+            <input
+              name="quantityOnHand"
+              type="number"
+              min="0"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
           <label className="text-xs font-medium text-slate-600">
             Standard price $
             <input
