@@ -5,12 +5,13 @@ Built per the FYF Gated Commerce Build Codex; the platform itself is
 tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
 deployment).
 
-**Status: Phase D (Pricing) complete** — Phases A–C plus the full pricing
-architecture: customer tiers, tier prices, negotiated customer pricing,
-quantity rules (all four counting scopes), the promotions engine with
-configurable stacking, scheduled & bulk price changes, and price auditing —
-resolved through a pure, testable multi-stage pipeline. Storefront and search
-always show the active customer's own price.
+**Status: Phase E (Commerce) complete** — Phases A–D plus the full commerce
+flow: carts with live repricing and saved carts, the address book, tokenized
+payment methods behind a gateway abstraction (Accept.Blue adapter + dev stub,
+zero PAN storage), checkout with final reprice/revalidation, orders with
+immutable price snapshots and per-tenant sequential numbers, concurrency-safe
+inventory reservation with bundle component deduction, PDF invoices, reorder,
+and spend-based automatic tier movement.
 
 ## Stack
 
@@ -174,9 +175,27 @@ tests/                 # vitest suites
   preserves assignments meanwhile (§21.1).
 - All price mutations audit as `price.changed` with scope metadata (§20.7).
 
+## Phase E notes
+
+- Checkout (`src/server/checkout.ts`): revalidate → reprice → TX1 reserve
+  inventory under `SELECT … FOR UPDATE` row locks (last unit cannot oversell;
+  bundles reserve components) + create PENDING_PAYMENT order with §20.5
+  snapshots → charge gateway outside the transaction → TX2 confirm (RECEIVED)
+  or release + PAYMENT_FAILED. Order numbers come from an atomic per-tenant
+  upsert counter.
+- Payments (`src/server/payments/`): `PaymentGateway` interface; Accept.Blue
+  adapter activates with `ACCEPT_BLUE_API_KEY`/`ACCEPT_BLUE_PIN`, otherwise a
+  deterministic dev stub (labels containing "fail" decline). Only vault ids +
+  display metadata are stored — never PAN.
+- Tier automation (`src/server/tier-qualification.ts`) recalculates after
+  every paid order; manual-override orgs are skipped (§21.1).
+- Invoices are generated with pdf-lib at
+  `/portal/orders/[id]/invoice` (org-scoped).
+- Customer order statuses: Received → Shipped → Delivered (§26); payment
+  sub-states stay internal. Staff transitions live on `/admin/orders`.
+
 ## Next phases
 
-Phase E: commerce — cart, saved carts, address book, Accept.Blue vault,
-checkout with final reprice, order creation + price snapshots, inventory
-reservation, PDF invoice, reorder. Then fulfillment (F), growth (G),
-automation/API (H), reporting polish (I).
+Phase F: fulfillment — shipments + split shipments, lot assignment,
+cancellation requests, returns/RMA, refunds, store credit ledger. Then growth
+(G), automation/API (H), reporting polish (I).

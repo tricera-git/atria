@@ -658,6 +658,48 @@ async function main() {
     });
   }
 
+  // ─── Phase E: address + dev payment method for Pure Aesthetics ────────────
+  const danUser = await prisma.user.findUnique({
+    where: { email: "dan@pureaesthetics.example" },
+  });
+  const existingAddress = await prisma.customerAddress.findFirst({
+    where: { customerOrgId: pureAesthetics.id },
+  });
+  if (!existingAddress) {
+    await prisma.customerAddress.create({
+      data: {
+        tenantId: tenant.id,
+        customerOrgId: pureAesthetics.id,
+        label: "Raleigh HQ",
+        contactName: "Dr. Dan",
+        address1: "100 Glenwood Ave",
+        city: "Raleigh",
+        state: "NC",
+        postalCode: "27603",
+        isDefaultShipping: true,
+        isDefaultBilling: true,
+      },
+    });
+  }
+  const existingMethod = await prisma.paymentMethod.findFirst({
+    where: { customerOrgId: pureAesthetics.id },
+  });
+  if (!existingMethod && danUser) {
+    await prisma.paymentMethod.create({
+      data: {
+        tenantId: tenant.id,
+        customerOrgId: pureAesthetics.id,
+        type: "CARD",
+        label: "Visa Business",
+        gatewayCustomerId: "devcus_seeded",
+        gatewayMethodId: "devpm_seeded",
+        last4: "4242",
+        isDefault: true,
+        createdByUserId: danUser.id,
+      },
+    });
+  }
+
   await prisma.auditLog.create({
     data: {
       actorType: "SYSTEM",

@@ -32,6 +32,7 @@ model User {
   staffMemberships    TenantStaffMembership[]
   auditEntries        AuditLog[]              @relation("AuditActor")
   customerMemberships CustomerMembership[]
+  placedOrders        Order[]
   applications        Application[]           @relation("Applicant")
   decidedApplications Application[]           @relation("ApplicationDecider")
   applicationMessages ApplicationMessage[]
@@ -115,6 +116,13 @@ model Tenant {
   quantityRules         QuantityRule[]
   promotions            Promotion[]
   scheduledPriceChanges ScheduledPriceChange[]
+  carts                 Cart[]
+  customerAddresses     CustomerAddress[]
+  paymentMethods        PaymentMethod[]
+  orders                Order[]
+  payments              Payment[]
+  inventoryAdjustments  InventoryAdjustment[]
+  counter               TenantCounter?
 
   @@map("tenants")
 }
@@ -265,6 +273,10 @@ model CustomerOrganization {
   invitations         Invitation[]
   productRestrictions ProductRestriction[]
   priceOverrides      CustomerPriceOverride[]
+  carts               Cart[]
+  addresses           CustomerAddress[]
+  paymentMethods      PaymentMethod[]
+  orders              Order[]
 
   @@index([tenantId, status])
   @@map("customer_organizations")
@@ -557,6 +569,9 @@ model ProductSKU {
   quantityRuleSkus QuantityRuleSku[]
   promotionSkus    PromotionSku[]
   scheduledChanges ScheduledPriceChange[]
+  cartItems            CartItem[]
+  orderItems           OrderItem[]
+  inventoryAdjustments InventoryAdjustment[]
 
   @@unique([tenantId, skuCode])
   @@index([tenantId, status])
@@ -723,10 +738,17 @@ model Lot {
 
 // Per-tenant catalog behavior switches (§14 out-of-stock purchasability,
 // §18 lot field requirements).
+enum PoNumberMode {
+  OPTIONAL
+  REQUIRED
+  HIDDEN
+}
+
 model TenantCatalogSettings {
-  tenantId              String  @id
-  outOfStockPurchasable Boolean @default(false)
+  tenantId              String       @id
+  outOfStockPurchasable Boolean      @default(false)
   lotFieldConfig        Json?
+  poNumberMode          PoNumberMode @default(OPTIONAL)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -965,6 +987,260 @@ model ScheduledPriceChange {
 
   @@index([tenantId, appliedAt, effectiveAt])
   @@map("scheduled_price_changes")
+}
+
+// ─── Commerce (Phase E) ──────────────────────────────────────────────────────
+// Carts are customer-organization scoped (§37); each user keeps one ACTIVE
+// cart per organization plus named SAVED carts. Orders persist immutable
+// price snapshots (§20.5); payment success is required before an order is
+// RECEIVED (§26); inventory is reserved transactionally with row locks so the
+// last unit cannot oversell (§66/§76).
+
+enum CartStatus {
+  ACTIVE
+  SAVED
+  CONVERTED
+}
+
+model Cart {
+  id              String     @id @default(cuid())
+  tenantId        String
+  customerOrgId   String
+  createdByUserId String
+  status          CartStatus @default(ACTIVE)
+  name            String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+  items        CartItem[]
+
+  @@index([customerOrgId, createdByUserId, status])
+  @@map("carts")
+}
+
+model CartItem {
+  id       String @id @default(cuid())
+  cartId   String
+  skuId    String
+  quantity Int
+
+  cart Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  sku  ProductSKU @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, skuId])
+  @@map("cart_items")
+}
+
+// Address book (§29): org-level and location-level, shipping and/or billing.
+model CustomerAddress {
+  id                String   @id @default(cuid())
+  tenantId          String
+  customerOrgId     String
+  locationId        String?
+  label             String
+  contactName       String?
+  phone             String?
+  address1          String
+  address2          String?
+  city              String
+  state             String
+  postalCode        String
+  country           String   @default("US")
+  isDefaultShipping Boolean  @default(false)
+  isDefaultBilling  Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+
+  @@index([customerOrgId])
+  @@map("customer_addresses")
+}
+
+// Tokenized payment methods (§22, §54): gateway vault ids only — the platform
+// never sees or stores PAN/account numbers. Methods belong to the
+// organization (optionally a location), never to individual users.
+enum PaymentMethodType {
+  CARD
+  ACH
+}
+
+enum PaymentMethodStatus {
+  ACTIVE
+  REMOVED
+}
+
+model PaymentMethod {
+  id                String              @id @default(cuid())
+  tenantId          String
+  customerOrgId     String
+  locationId        String?
+  type              PaymentMethodType
+  label             String
+  gatewayCustomerId String
+  gatewayMethodId   String
+  last4             String?
+  expMonth          Int?
+  expYear           Int?
+  isDefault         Boolean             @default(false)
+  status            PaymentMethodStatus @default(ACTIVE)
+  createdByUserId   String
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+  payments     Payment[]
+
+  @@index([customerOrgId, status])
+  @@map("payment_methods")
+}
+
+// ─── Orders ──────────────────────────────────────────────────────────────────
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAYMENT_FAILED
+  RECEIVED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+model TenantCounter {
+  tenantId        String @id
+  lastOrderNumber Int    @default(1000)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_counters")
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  tenantId        String
+  customerOrgId   String
+  locationId      String?
+  orderNumber     Int
+  placedByUserId  String
+  status          OrderStatus @default(PENDING_PAYMENT)
+  poNumber        String?
+  shippingAddress Json
+  billingAddress  Json
+  subtotal        Decimal     @db.Decimal(12, 2)
+  shippingTotal   Decimal     @default(0) @db.Decimal(12, 2)
+  taxTotal        Decimal     @default(0) @db.Decimal(12, 2)
+  creditApplied   Decimal     @default(0) @db.Decimal(12, 2)
+  total           Decimal     @db.Decimal(12, 2)
+  freeShipping    Boolean     @default(false)
+  placedAt        DateTime    @default(now())
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization  CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+  placedBy      User                 @relation(fields: [placedByUserId], references: [id])
+  items         OrderItem[]
+  payments      Payment[]
+  statusHistory OrderStatusHistory[]
+
+  @@unique([tenantId, orderNumber])
+  @@index([customerOrgId, status])
+  @@index([tenantId, placedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id            String  @id @default(cuid())
+  orderId       String
+  skuId         String?
+  skuCode       String
+  name          String
+  isBundle      Boolean @default(false)
+  quantity      Int
+  unitPrice     Decimal @db.Decimal(12, 2)
+  lineTotal     Decimal @db.Decimal(12, 2)
+  // Full pricing pipeline snapshot (§20.5) — never recalculated
+  priceSnapshot Json
+
+  order Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku   ProductSKU? @relation(fields: [skuId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  id          String      @id @default(cuid())
+  orderId     String
+  status      OrderStatus
+  note        String?
+  actorUserId String?
+  createdAt   DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_status_history")
+}
+
+enum PaymentStatus {
+  PENDING
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model Payment {
+  id                   String        @id @default(cuid())
+  tenantId             String
+  orderId              String
+  paymentMethodId      String?
+  amount               Decimal       @db.Decimal(12, 2)
+  status               PaymentStatus @default(PENDING)
+  gatewayTransactionId String?
+  failureReason        String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentMethod PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+// Inventory movement trail (§17). Order reservations and releases reference
+// the order; manual adjustments arrive with fulfillment tooling in Phase F.
+enum InventoryAdjustmentReason {
+  ORDER
+  RELEASE
+  MANUAL
+}
+
+model InventoryAdjustment {
+  id          String                    @id @default(cuid())
+  tenantId    String
+  skuId       String
+  delta       Int
+  reason      InventoryAdjustmentReason
+  orderId     String?
+  actorUserId String?
+  note        String?
+  createdAt   DateTime                  @default(now())
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sku    ProductSKU @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@index([skuId])
+  @@index([orderId])
+  @@map("inventory_adjustments")
 }
 
 // ─── Audit log ───────────────────────────────────────────────────────────────

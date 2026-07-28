@@ -8,6 +8,8 @@ import { switchOrganizationAction } from "./actions";
 const NAV = [
   { href: "/portal", label: "Home" },
   { href: "/portal/shop", label: "Shop" },
+  { href: "/portal/cart", label: "Cart" },
+  { href: "/portal/orders", label: "Orders" },
   { href: "/portal/organization", label: "Organization" },
   { href: "/portal/terms", label: "Terms" },
 ];

@@ -6,7 +6,15 @@ import {
   visibleFamilyDetail,
 } from "@/server/catalog-eligibility";
 import { unitPricesForCustomer } from "@/server/pricing";
-import { Card, tableClass, tdClass, thClass } from "@/components/ui";
+import {
+  Card,
+  inputClass,
+  secondaryButtonClass,
+  tableClass,
+  tdClass,
+  thClass,
+} from "@/components/ui";
+import { setCartItemAction } from "../../commerce-actions";
 
 export default async function FamilyPage({
   params,
@@ -29,6 +37,9 @@ export default async function FamilyPage({
     ctx.organization.id,
     skus.map((sku) => sku.id),
   );
+  const canOrder = ctx.can("orders:place");
+  const purchasable = (status: string) =>
+    !["HIDDEN", "DISCONTINUED", "RESTRICTED", "COMING_SOON"].includes(status);
 
   return (
     <div className="space-y-6">
@@ -72,6 +83,7 @@ export default async function FamilyPage({
               <th className={thClass}>Price</th>
               <th className={thClass}>Availability</th>
               <th className={thClass}>Min qty</th>
+              {canOrder ? <th className={thClass}></th> : null}
             </tr>
           </thead>
           <tbody>
@@ -124,21 +136,40 @@ export default async function FamilyPage({
                   <td className={tdClass}>
                     {sku.minQuantity > 1 ? sku.minQuantity : "—"}
                   </td>
+                  {canOrder ? (
+                    <td className={tdClass}>
+                      {purchasable(sku.status) ? (
+                        <form action={setCartItemAction} className="flex gap-1">
+                          <input type="hidden" name="skuId" value={sku.id} />
+                          <input
+                            type="hidden"
+                            name="returnTo"
+                            value={`/portal/shop/${family.slug}`}
+                          />
+                          <input
+                            name="quantity"
+                            type="number"
+                            min={sku.minQuantity}
+                            defaultValue={sku.minQuantity}
+                            className={`${inputClass} w-20`}
+                          />
+                          <button className={secondaryButtonClass}>Add</button>
+                        </form>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               );
             })}
             {skus.length === 0 ? (
               <tr>
-                <td colSpan={6} className={`${tdClass} text-slate-500`}>
+                <td colSpan={7} className={`${tdClass} text-slate-500`}>
                   No options available to your account.
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
-        <p className="mt-3 text-xs text-slate-500">
-          Ordering opens in a later phase.
-        </p>
       </Card>
 
       {family.documents.length ? (

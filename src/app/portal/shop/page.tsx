@@ -4,8 +4,9 @@ import {
   visibleBundles,
   visibleFamilies,
 } from "@/server/catalog-eligibility";
-import { Card } from "@/components/ui";
+import { Card, secondaryButtonClass } from "@/components/ui";
 import { SearchBox } from "./search-box";
+import { setCartItemAction } from "../commerce-actions";
 
 export default async function ShopPage() {
   const ctx = await requireCustomer();
@@ -80,8 +81,18 @@ export default async function ShopPage() {
                       .join(" · ")}
                   </span>
                 </div>
-                <span className="whitespace-nowrap font-medium">
+                <span className="flex items-center gap-3 whitespace-nowrap font-medium">
                   ${Number(bundle.basePrice).toFixed(2)}
+                  {ctx.can("orders:place") ? (
+                    <form action={setCartItemAction}>
+                      <input type="hidden" name="skuId" value={bundle.id} />
+                      <input type="hidden" name="quantity" value="1" />
+                      <input type="hidden" name="returnTo" value="/portal/shop" />
+                      <button className={secondaryButtonClass}>
+                        Add to cart
+                      </button>
+                    </form>
+                  ) : null}
                 </span>
               </li>
             ))}

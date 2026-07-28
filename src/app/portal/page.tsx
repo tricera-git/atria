@@ -96,16 +96,15 @@ export default async function PortalHome() {
             </Link>
           }
         />
-        <StatCard label="Orders" value="Phase E" />
+        <StatCard
+          label="Orders"
+          value={
+            <Link href="/portal/orders" className="underline">
+              View
+            </Link>
+          }
+        />
       </div>
-
-      <Card title="Coming soon">
-        <p className="text-sm text-slate-600">
-          Ordering, loyalty, and store credit arrive in upcoming phases. You
-          can browse the catalog, and manage your organization, locations,
-          users, and terms.
-        </p>
-      </Card>
     </div>
   );
 }

@@ -19,6 +19,12 @@ import {
   inviteUserAction,
   setMemberRoleAction,
 } from "../actions";
+import {
+  addAddressAction,
+  addPaymentMethodAction,
+  removeAddressAction,
+  removePaymentMethodAction,
+} from "../commerce-actions";
 
 export default async function OrganizationPage({
   searchParams,
@@ -30,7 +36,8 @@ export default async function OrganizationPage({
   const canManageUsers = ctx.can("users:manage");
   const canManageLocations = ctx.can("locations:manage");
 
-  const [locations, members, pendingInvitations] = await Promise.all([
+  const [locations, members, pendingInvitations, addresses, paymentMethods] =
+    await Promise.all([
     prisma.customerLocation.findMany({
       where: { customerOrgId: ctx.organization.id },
       orderBy: { createdAt: "asc" },
@@ -47,7 +54,17 @@ export default async function OrganizationPage({
         expiresAt: { gt: new Date() },
       },
     }),
+    prisma.customerAddress.findMany({
+      where: { customerOrgId: ctx.organization.id, isActive: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.paymentMethod.findMany({
+      where: { customerOrgId: ctx.organization.id, status: "ACTIVE" },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    }),
   ]);
+  const canManageAddresses = ctx.can("addresses:manage");
+  const canManagePayments = ctx.can("payment_methods:manage");
 
   const org = ctx.organization;
 
@@ -208,6 +225,134 @@ export default async function OrganizationPage({
             </select>
             <button className={buttonClass}>Invite user</button>
           </form>
+        ) : null}
+      </Card>
+
+      <Card title="Address book">
+        <ul className="space-y-2 text-sm">
+          {addresses.map((address) => (
+            <li key={address.id} className="flex items-center gap-3">
+              <span>
+                <span className="font-medium">{address.label}</span>{" "}
+                <span className="text-slate-500">
+                  {address.address1}, {address.city}, {address.state}{" "}
+                  {address.postalCode}
+                </span>
+                {address.isDefaultShipping ? (
+                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs">
+                    default shipping
+                  </span>
+                ) : null}
+                {address.isDefaultBilling ? (
+                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs">
+                    default billing
+                  </span>
+                ) : null}
+              </span>
+              {canManageAddresses ? (
+                <form action={removeAddressAction}>
+                  <input type="hidden" name="addressId" value={address.id} />
+                  <button className="text-xs text-slate-500 underline">
+                    Remove
+                  </button>
+                </form>
+              ) : null}
+            </li>
+          ))}
+          {addresses.length === 0 ? (
+            <li className="text-slate-500">No addresses yet.</li>
+          ) : null}
+        </ul>
+        {canManageAddresses ? (
+          <form
+            action={addAddressAction}
+            className="mt-4 grid max-w-2xl grid-cols-2 gap-3 md:grid-cols-3"
+          >
+            <input name="label" required placeholder="Label (e.g. Raleigh)" className={inputClass} />
+            <input name="contactName" placeholder="Contact name" className={inputClass} />
+            <input name="phone" placeholder="Phone" className={inputClass} />
+            <input name="address1" required placeholder="Street address" className={`${inputClass} col-span-2`} />
+            <input name="address2" placeholder="Suite (optional)" className={inputClass} />
+            <input name="city" required placeholder="City" className={inputClass} />
+            <input name="state" required placeholder="State" className={inputClass} />
+            <input name="postalCode" required placeholder="ZIP" className={inputClass} />
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="isDefaultShipping" /> Default shipping
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="isDefaultBilling" /> Default billing
+            </label>
+            <button className={buttonClass}>Add address</button>
+          </form>
+        ) : null}
+      </Card>
+
+      <Card title="Payment methods">
+        <ul className="space-y-2 text-sm">
+          {paymentMethods.map((method) => (
+            <li key={method.id} className="flex items-center gap-3">
+              <span>
+                <span className="font-medium">{method.label}</span>{" "}
+                <span className="text-slate-500">
+                  {method.type}
+                  {method.last4 ? ` •••• ${method.last4}` : ""}
+                </span>
+                {method.isDefault ? (
+                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs">
+                    default
+                  </span>
+                ) : null}
+              </span>
+              {canManagePayments ? (
+                <form action={removePaymentMethodAction}>
+                  <input type="hidden" name="methodId" value={method.id} />
+                  <button className="text-xs text-slate-500 underline">
+                    Remove
+                  </button>
+                </form>
+              ) : null}
+            </li>
+          ))}
+          {paymentMethods.length === 0 ? (
+            <li className="text-slate-500">No payment methods yet.</li>
+          ) : null}
+        </ul>
+        {canManagePayments ? (
+          <>
+            <form
+              action={addPaymentMethodAction}
+              className="mt-4 flex max-w-2xl flex-wrap gap-3"
+            >
+              <select
+                name="type"
+                className="rounded-md border border-slate-300 px-2 py-2 text-sm"
+              >
+                <option value="CARD">Card</option>
+                <option value="ACH">ACH</option>
+              </select>
+              <input
+                name="label"
+                required
+                placeholder="Label (e.g. Visa Business)"
+                className={`${inputClass} flex-1`}
+              />
+              <input
+                name="last4"
+                pattern="\d{4}"
+                placeholder="Last 4"
+                className={`${inputClass} w-24`}
+              />
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="makeDefault" /> Default
+              </label>
+              <button className={buttonClass}>Add method</button>
+            </form>
+            <p className="mt-2 text-xs text-slate-500">
+              Payment details are tokenized by the payment gateway — card and
+              account numbers never touch this platform. (Development stub: any
+              label works; a label containing &quot;fail&quot; declines charges.)
+            </p>
+          </>
         ) : null}
       </Card>
     </div>
