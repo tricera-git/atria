@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireTenantStaff } from "@/server/context";
 import { applyDueScheduledPriceChanges } from "@/server/pricing-admin";
@@ -6,19 +7,14 @@ import {
   ErrorNotice,
   buttonClass,
   inputClass,
-  secondaryButtonClass,
   tableClass,
   tdClass,
   thClass,
 } from "@/components/ui";
 import { PricingNav } from "./pricing-nav";
-import {
-  createTierAction,
-  saveTierPricesAction,
-  setNegotiatedPriceAction,
-} from "./actions";
+import { createTierAction, setNegotiatedPriceAction } from "./actions";
 
-export default async function PricingPage({
+export default async function PriceRulesPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string }>;
@@ -32,11 +28,10 @@ export default async function PricingPage({
     prisma.tier.findMany({
       where: { tenantId: ctx.tenant.id },
       orderBy: { rank: "asc" },
-      include: { _count: { select: { organizations: true } } },
+      include: { _count: { select: { organizations: true, prices: true } } },
     }),
     prisma.productSKU.findMany({
       where: { tenantId: ctx.tenant.id },
-      include: { tierPrices: true },
       orderBy: { name: "asc" },
     }),
     prisma.customerPriceOverride.findMany({
@@ -53,7 +48,7 @@ export default async function PricingPage({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <h1 className="text-xl font-semibold">Pricing</h1>
+        <h1 className="text-xl font-semibold">Price Rules</h1>
         <PricingNav active="/admin/pricing" />
       </div>
       <ErrorNotice message={params.error} />
@@ -66,6 +61,7 @@ export default async function PricingPage({
               <th className={thClass}>Rank</th>
               <th className={thClass}>Qualification</th>
               <th className={thClass}>Customers</th>
+              <th className={thClass}>Priced SKUs</th>
             </tr>
           </thead>
           <tbody>
@@ -79,11 +75,12 @@ export default async function PricingPage({
                     : "Manual assignment only"}
                 </td>
                 <td className={tdClass}>{tier._count.organizations}</td>
+                <td className={tdClass}>{tier._count.prices}</td>
               </tr>
             ))}
             {tiers.length === 0 ? (
               <tr>
-                <td colSpan={4} className={`${tdClass} text-slate-500`}>
+                <td colSpan={5} className={`${tdClass} text-slate-500`}>
                   No tiers configured.
                 </td>
               </tr>
@@ -125,77 +122,13 @@ export default async function PricingPage({
           <button className={buttonClass}>Add tier</button>
         </form>
         <p className="mt-2 text-xs text-slate-500">
-          Spend-based automatic movement activates once orders exist (Phase E).
-          Tier assignment per customer lives on the customer page.
+          Per-item tier prices are set on each item in the{" "}
+          <Link href="/admin/catalog" className="underline">
+            Catalog
+          </Link>
+          . Spend-based automatic movement is active; tier assignment per
+          customer lives on the customer page.
         </p>
-      </Card>
-
-      <Card title="Tier prices (blank = tier uses standard price)">
-        <table className={tableClass}>
-          <thead>
-            <tr>
-              <th className={thClass}>SKU</th>
-              <th className={thClass}>Standard</th>
-              {tiers.map((tier) => (
-                <th key={tier.id} className={thClass}>
-                  {tier.name}
-                </th>
-              ))}
-              <th className={thClass}></th>
-            </tr>
-          </thead>
-          <tbody>
-            {skus.map((sku) => (
-              <tr key={sku.id}>
-                <td className={tdClass}>
-                  <span className="font-medium">{sku.name}</span>
-                </td>
-                <td className={tdClass}>${Number(sku.basePrice).toFixed(2)}</td>
-                {(() => {
-                  const formId = `tier-prices-${sku.id}`;
-                  return (
-                    <>
-                      {tiers.map((tier) => {
-                        const tierPrice = sku.tierPrices.find(
-                          (price) => price.tierId === tier.id,
-                        );
-                        return (
-                          <td key={tier.id} className={tdClass}>
-                            <input
-                              form={formId}
-                              type="hidden"
-                              name="tierId"
-                              value={tier.id}
-                            />
-                            <input
-                              form={formId}
-                              name="tierPrice"
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              defaultValue={
-                                tierPrice
-                                  ? Number(tierPrice.price).toFixed(2)
-                                  : ""
-                              }
-                              className={`${inputClass} w-24`}
-                            />
-                          </td>
-                        );
-                      })}
-                      <td className={tdClass}>
-                        <form action={saveTierPricesAction} id={formId}>
-                          <input type="hidden" name="skuId" value={sku.id} />
-                          <button className={secondaryButtonClass}>Save</button>
-                        </form>
-                      </td>
-                    </>
-                  );
-                })()}
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </Card>
 
       <Card title="Negotiated customer prices">

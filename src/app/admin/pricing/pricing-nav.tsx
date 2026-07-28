@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const TABS = [
-  { href: "/admin/pricing", label: "Tiers & Prices" },
+  { href: "/admin/pricing", label: "Tiers & Negotiated" },
   { href: "/admin/pricing/rules", label: "Quantity Rules" },
   { href: "/admin/pricing/promotions", label: "Promotions" },
   { href: "/admin/pricing/scheduled", label: "Scheduled Changes" },

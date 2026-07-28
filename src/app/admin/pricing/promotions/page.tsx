@@ -11,6 +11,7 @@ import {
   thClass,
 } from "@/components/ui";
 import { PricingNav } from "../pricing-nav";
+import { FilterableCheckList } from "@/components/filterable-check-list";
 import { createPromotionAction, togglePromotionAction } from "../actions";
 
 export default async function PromotionsPage({
@@ -54,7 +55,7 @@ export default async function PromotionsPage({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <h1 className="text-xl font-semibold">Pricing</h1>
+        <h1 className="text-xl font-semibold">Price Rules</h1>
         <PricingNav active="/admin/pricing/promotions" />
       </div>
       <ErrorNotice message={params.error} />
@@ -195,32 +196,22 @@ export default async function PromotionsPage({
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <fieldset>
-              <legend className="text-xs font-semibold uppercase text-slate-500">
-                Eligible families (none = all products)
-              </legend>
-              <div className="mt-1 max-h-28 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
-                {families.map((family) => (
-                  <label key={family.id} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="familyIds" value={family.id} />
-                    {family.name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend className="text-xs font-semibold uppercase text-slate-500">
-                Eligible SKUs
-              </legend>
-              <div className="mt-1 max-h-28 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
-                {skus.map((sku) => (
-                  <label key={sku.id} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="skuIds" value={sku.id} />
-                    {sku.name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <FilterableCheckList
+              name="familyIds"
+              legend="Eligible families (none = all products)"
+              options={families.map((family) => ({
+                value: family.id,
+                label: family.name,
+              }))}
+            />
+            <FilterableCheckList
+              name="skuIds"
+              legend="Eligible SKUs"
+              options={skus.map((sku) => ({
+                value: sku.id,
+                label: `${sku.name} (${sku.skuCode})`,
+              }))}
+            />
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <fieldset className="flex items-center gap-2">

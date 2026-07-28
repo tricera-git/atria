@@ -71,6 +71,19 @@ export default async function FamilyPage({
               .join(", ")}
           </p>
         ) : null}
+        {family.images.length ? (
+          <div className="mt-3 flex flex-wrap gap-3">
+            {family.images.map((image) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={image.id}
+                src={image.url}
+                alt={image.altText ?? family.name}
+                className="h-32 w-40 rounded-lg border border-slate-200 object-cover"
+              />
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <Card title="Options">

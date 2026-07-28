@@ -11,6 +11,7 @@ import {
   thClass,
 } from "@/components/ui";
 import { PricingNav } from "../pricing-nav";
+import { FilterableCheckList } from "@/components/filterable-check-list";
 import { createQuantityRuleAction, toggleQuantityRuleAction } from "../actions";
 
 export default async function QuantityRulesPage({
@@ -50,7 +51,7 @@ export default async function QuantityRulesPage({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <h1 className="text-xl font-semibold">Pricing</h1>
+        <h1 className="text-xl font-semibold">Price Rules</h1>
         <PricingNav active="/admin/pricing/rules" />
       </div>
       <ErrorNotice message={params.error} />
@@ -164,35 +165,22 @@ export default async function QuantityRulesPage({
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <fieldset>
-              <legend className="text-xs font-semibold uppercase text-slate-500">
-                SKUs (for SKU scopes)
-              </legend>
-              <div className="mt-1 max-h-32 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
-                {skus.map((sku) => (
-                  <label key={sku.id} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="skuIds" value={sku.id} />
-                    {sku.name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend className="text-xs font-semibold uppercase text-slate-500">
-                Families (for family scopes)
-              </legend>
-              <div className="mt-1 max-h-32 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
-                {families.map((family) => (
-                  <label
-                    key={family.id}
-                    className="flex items-center gap-2 text-sm"
-                  >
-                    <input type="checkbox" name="familyIds" value={family.id} />
-                    {family.name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <FilterableCheckList
+              name="skuIds"
+              legend="SKUs (for SKU scopes)"
+              options={skus.map((sku) => ({
+                value: sku.id,
+                label: `${sku.name} (${sku.skuCode})`,
+              }))}
+            />
+            <FilterableCheckList
+              name="familyIds"
+              legend="Families (for family scopes)"
+              options={families.map((family) => ({
+                value: family.id,
+                label: family.name,
+              }))}
+            />
           </div>
           <div className="flex flex-wrap items-center gap-4">
             <fieldset className="flex items-center gap-3">

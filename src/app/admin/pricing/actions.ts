@@ -13,7 +13,6 @@ import {
   setNegotiatedPrice,
   setPromotionActive,
   setQuantityRuleActive,
-  setTierPrice,
 } from "@/server/pricing-admin";
 import type {
   AdjustKind,
@@ -53,29 +52,6 @@ export async function createTierAction(formData: FormData): Promise<void> {
       },
       ctx.user.id,
     );
-    revalidatePath("/admin/pricing");
-  } catch (error) {
-    if (isRedirect(error)) throw error;
-    errorRedirect("/admin/pricing", error);
-  }
-}
-
-// One form per SKU row saves that SKU's price across every tier.
-export async function saveTierPricesAction(formData: FormData): Promise<void> {
-  const ctx = await requireTenantStaff("pricing:control");
-  const skuId = String(formData.get("skuId") ?? "");
-  try {
-    const tierIds = formData.getAll("tierId").map(String);
-    const prices = formData.getAll("tierPrice").map(String);
-    for (let index = 0; index < tierIds.length; index += 1) {
-      await setTierPrice(
-        ctx.tenant.id,
-        tierIds[index],
-        skuId,
-        prices[index] || null,
-        ctx.user.id,
-      );
-    }
     revalidatePath("/admin/pricing");
   } catch (error) {
     if (isRedirect(error)) throw error;

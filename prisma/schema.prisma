@@ -123,6 +123,7 @@ model Tenant {
   payments              Payment[]
   inventoryAdjustments  InventoryAdjustment[]
   counter               TenantCounter?
+  productImages         ProductImage[]
 
   @@map("tenants")
 }
@@ -530,6 +531,8 @@ model ProductFamily {
   documents      ProductDocument[]
   quantityRuleFamilies QuantityRuleFamily[]
   promotionFamilies    PromotionFamily[]
+  lots                 Lot[]
+  images               ProductImage[]
 
   @@unique([tenantId, slug])
   @@index([tenantId, status])
@@ -572,6 +575,7 @@ model ProductSKU {
   cartItems            CartItem[]
   orderItems           OrderItem[]
   inventoryAdjustments InventoryAdjustment[]
+  images               ProductImage[]
 
   @@unique([tenantId, skuCode])
   @@index([tenantId, status])
@@ -705,7 +709,10 @@ model ProductDocument {
   @@map("product_documents")
 }
 
-// Lot/batch model (§18). COAs attach to lots via ProductDocument(isCoa).
+// Lot/batch model (§18). Lots belong to the product FAMILY — variants
+// (sizes/strengths) typically share a lot number, and the lot's COA covers
+// every variant in it. skuId optionally narrows a lot to one variant.
+// COAs attach to lots via ProductDocument(isCoa).
 enum LotStatus {
   ACTIVE
   QUARANTINED
@@ -716,7 +723,9 @@ enum LotStatus {
 model Lot {
   id                  String    @id @default(cuid())
   tenantId            String
-  skuId               String
+  familyId            String
+  // Optional variant scope; null = the lot spans all variants in the family
+  skuId               String?
   lotNumber           String
   batchNumber         String?
   quantity            Int       @default(0)
@@ -729,11 +738,33 @@ model Lot {
   updatedAt           DateTime  @updatedAt
 
   tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  sku       ProductSKU        @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  family    ProductFamily     @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  sku       ProductSKU?       @relation(fields: [skuId], references: [id], onDelete: SetNull)
   documents ProductDocument[]
 
-  @@unique([tenantId, skuId, lotNumber])
+  @@unique([tenantId, familyId, lotNumber])
   @@map("lots")
+}
+
+// Product imagery: multiple images per family and per variant, URL-backed
+// until object storage lands.
+model ProductImage {
+  id        String   @id @default(cuid())
+  tenantId  String
+  familyId  String?
+  skuId     String?
+  url       String
+  altText   String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  family ProductFamily? @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  sku    ProductSKU?    @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([skuId])
+  @@map("product_images")
 }
 
 // Per-tenant catalog behavior switches (§14 out-of-stock purchasability,

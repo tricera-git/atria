@@ -59,7 +59,8 @@ export async function visibleFamilyDetail(
     include: {
       tagAssignments: { include: { tag: true } },
       ingredients: { include: { ingredient: true } },
-      documents: true,
+      documents: { where: { lotId: null } },
+      images: { orderBy: { sortOrder: "asc" } },
     },
   });
   if (!family) return null;
@@ -69,7 +70,7 @@ export async function visibleFamilyDetail(
       familyId: family.id,
     },
     orderBy: [{ sortOrder: "asc" }, { basePrice: "asc" }],
-    include: { documents: true },
+    include: { documents: true, images: { orderBy: { sortOrder: "asc" } } },
   });
   return { family, skus };
 }

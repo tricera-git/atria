@@ -538,10 +538,13 @@ export async function addDocument(
   });
 }
 
+// Lots are family-scoped (variants share lot numbers); skuId optionally
+// narrows a lot to a single variant.
 export async function upsertLot(
   tenantId: string,
   input: {
-    skuId: string;
+    familyId: string;
+    skuId?: string;
     lotNumber: string;
     batchNumber?: string;
     quantity: number;
@@ -555,11 +558,18 @@ export async function upsertLot(
   const lotNumber = input.lotNumber.trim();
   if (!lotNumber) throw new Error("Lot number is required.");
   await prisma.$transaction(async (tx) => {
-    const sku = await tx.productSKU.findFirst({
-      where: { id: input.skuId, tenantId },
+    const family = await tx.productFamily.findFirst({
+      where: { id: input.familyId, tenantId },
     });
-    if (!sku) throw new Error("SKU not found.");
+    if (!family) throw new Error("Family not found.");
+    if (input.skuId) {
+      const sku = await tx.productSKU.findFirst({
+        where: { id: input.skuId, tenantId, familyId: input.familyId },
+      });
+      if (!sku) throw new Error("Variant not found in this family.");
+    }
     const data = {
+      skuId: input.skuId ?? null,
       batchNumber: input.batchNumber?.trim() || null,
       quantity: Math.max(0, input.quantity),
       manufacturedDate: input.manufacturedDate
@@ -573,10 +583,14 @@ export async function upsertLot(
     };
     const lot = await tx.lot.upsert({
       where: {
-        tenantId_skuId_lotNumber: { tenantId, skuId: input.skuId, lotNumber },
+        tenantId_familyId_lotNumber: {
+          tenantId,
+          familyId: input.familyId,
+          lotNumber,
+        },
       },
       update: data,
-      create: { tenantId, skuId: input.skuId, lotNumber, ...data },
+      create: { tenantId, familyId: input.familyId, lotNumber, ...data },
     });
     await audit(
       {
@@ -586,6 +600,85 @@ export async function upsertLot(
         entityType: "Lot",
         entityId: lot.id,
         newValue: { lotNumber, quantity: data.quantity, status: data.status },
+      },
+      tx,
+    );
+  });
+}
+
+// ─── Images ─────────────────────────────────────────────────────────────────
+
+export async function addImage(
+  tenantId: string,
+  input: {
+    url: string;
+    altText?: string;
+    familyId?: string;
+    skuId?: string;
+    sortOrder?: number;
+  },
+  actorUserId: string,
+): Promise<void> {
+  if (!input.url.trim()) throw new Error("Image URL is required.");
+  if (!input.familyId && !input.skuId) {
+    throw new Error("An image needs a family or a SKU.");
+  }
+  await prisma.$transaction(async (tx) => {
+    if (input.familyId) {
+      const family = await tx.productFamily.findFirst({
+        where: { id: input.familyId, tenantId },
+      });
+      if (!family) throw new Error("Family not found.");
+    }
+    if (input.skuId) {
+      const sku = await tx.productSKU.findFirst({
+        where: { id: input.skuId, tenantId },
+      });
+      if (!sku) throw new Error("SKU not found.");
+    }
+    const image = await tx.productImage.create({
+      data: {
+        tenantId,
+        url: input.url.trim(),
+        altText: input.altText?.trim() || null,
+        familyId: input.familyId ?? null,
+        skuId: input.skuId ?? null,
+        sortOrder: input.sortOrder ?? 0,
+      },
+    });
+    await audit(
+      {
+        tenantId,
+        actorUserId,
+        action: "catalog.image_added",
+        entityType: "ProductImage",
+        entityId: image.id,
+        newValue: { url: input.url, familyId: input.familyId ?? null, skuId: input.skuId ?? null },
+      },
+      tx,
+    );
+  });
+}
+
+export async function removeImage(
+  tenantId: string,
+  imageId: string,
+  actorUserId: string,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const image = await tx.productImage.findFirst({
+      where: { id: imageId, tenantId },
+    });
+    if (!image) throw new Error("Image not found.");
+    await tx.productImage.delete({ where: { id: image.id } });
+    await audit(
+      {
+        tenantId,
+        actorUserId,
+        action: "catalog.image_removed",
+        entityType: "ProductImage",
+        entityId: image.id,
+        oldValue: { url: image.url },
       },
       tx,
     );

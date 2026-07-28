@@ -455,19 +455,19 @@ async function main() {
     });
   }
 
-  // Demo lot + COA on BPC-157 10mg
+  // Demo lot + COA — family-scoped: LOT-2406-A spans all BPC-157 variants
   const demoLot = await prisma.lot.upsert({
     where: {
-      tenantId_skuId_lotNumber: {
+      tenantId_familyId_lotNumber: {
         tenantId: tenant.id,
-        skuId: bpc.skuIds["BPC157-10MG"],
+        familyId: bpc.family.id,
         lotNumber: "LOT-2406-A",
       },
     },
     update: {},
     create: {
       tenantId: tenant.id,
-      skuId: bpc.skuIds["BPC157-10MG"],
+      familyId: bpc.family.id,
       lotNumber: "LOT-2406-A",
       batchNumber: "B-1182",
       quantity: 80,
@@ -475,6 +475,30 @@ async function main() {
       storageInstructions: "Store at 2–8°C away from light.",
     },
   });
+  // Family images
+  const existingImages = await prisma.productImage.count({
+    where: { familyId: bpc.family.id },
+  });
+  if (existingImages === 0) {
+    await prisma.productImage.createMany({
+      data: [
+        {
+          tenantId: tenant.id,
+          familyId: bpc.family.id,
+          url: "https://placehold.co/640x480/e2e8f0/334155?text=BPC-157+Vial",
+          altText: "BPC-157 vial",
+          sortOrder: 0,
+        },
+        {
+          tenantId: tenant.id,
+          familyId: bpc.family.id,
+          url: "https://placehold.co/640x480/e2e8f0/334155?text=BPC-157+Box",
+          altText: "BPC-157 packaging",
+          sortOrder: 1,
+        },
+      ],
+    });
+  }
   const existingCoa = await prisma.productDocument.findFirst({
     where: { lotId: demoLot.id, isCoa: true },
   });

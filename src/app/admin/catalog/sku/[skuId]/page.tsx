@@ -9,16 +9,14 @@ import {
   buttonClass,
   inputClass,
   secondaryButtonClass,
-  tableClass,
-  tdClass,
-  thClass,
 } from "@/components/ui";
 import {
   addDocumentAction,
+  addImageAction,
   addRestrictionAction,
+  removeImageAction,
   removeRestrictionAction,
   updateSkuAction,
-  upsertLotAction,
 } from "../../actions";
 
 const STATUS_OPTIONS = [
@@ -47,21 +45,26 @@ export default async function SkuEditorPage({
     include: {
       family: true,
       components: { include: { component: true } },
-      lots: {
-        orderBy: { createdAt: "desc" },
-        include: { documents: true },
-      },
       documents: { where: { lotId: null } },
       restrictions: { include: { organization: true } },
+      tierPrices: true,
+      images: { orderBy: { sortOrder: "asc" } },
     },
   });
   if (!sku) notFound();
 
-  const organizations = await prisma.customerOrganization.findMany({
-    where: { tenantId: ctx.tenant.id },
-    orderBy: { legalName: "asc" },
-  });
+  const [organizations, tiers] = await Promise.all([
+    prisma.customerOrganization.findMany({
+      where: { tenantId: ctx.tenant.id },
+      orderBy: { legalName: "asc" },
+    }),
+    prisma.tier.findMany({
+      where: { tenantId: ctx.tenant.id },
+      orderBy: { rank: "asc" },
+    }),
+  ]);
   const returnTo = `/admin/catalog/sku/${sku.id}`;
+  const canControlPricing = ctx.can("pricing:control");
 
   return (
     <div className="space-y-6">
@@ -102,53 +105,58 @@ export default async function SkuEditorPage({
           className="grid max-w-3xl grid-cols-2 gap-3 md:grid-cols-4"
         >
           <input type="hidden" name="skuId" value={sku.id} />
-          <input
-            name="name"
-            defaultValue={sku.name}
-            className={`${inputClass} col-span-2`}
-          />
-          <input
-            name="variantLabel"
-            defaultValue={sku.variantLabel ?? ""}
-            placeholder="Variant label"
-            className={inputClass}
-          />
-          <select
-            name="status"
-            defaultValue={sku.status}
-            className="rounded-md border border-slate-300 px-2 py-2 text-sm"
-          >
-            {STATUS_OPTIONS.map((status) => (
-              <option key={status} value={status}>
-                {status.replace("_", " ")}
-              </option>
-            ))}
-          </select>
-          <input
-            name="strength"
-            defaultValue={sku.strength ?? ""}
-            placeholder="Strength"
-            className={inputClass}
-          />
-          <input
-            name="vialSize"
-            defaultValue={sku.vialSize ?? ""}
-            placeholder="Vial size"
-            className={inputClass}
-          />
-          <label className="text-xs text-slate-500">
-            Base price
+          <label className="col-span-2 text-xs font-medium text-slate-600">
+            Display name
             <input
-              name="basePrice"
-              type="number"
-              step="0.01"
-              min="0"
-              defaultValue={Number(sku.basePrice).toFixed(2)}
+              name="name"
+              defaultValue={sku.name}
+              placeholder="e.g. TB-500 10mg"
               className={`${inputClass} mt-1`}
             />
           </label>
-          <label className="text-xs text-slate-500">
-            Min qty
+          <label className="text-xs font-medium text-slate-600">
+            Variant label
+            <input
+              name="variantLabel"
+              defaultValue={sku.variantLabel ?? ""}
+              placeholder="e.g. 10mg"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Status
+            <select
+              name="status"
+              defaultValue={sku.status}
+              className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-sm"
+            >
+              {STATUS_OPTIONS.map((status) => (
+                <option key={status} value={status}>
+                  {status.replace("_", " ")}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Strength
+            <input
+              name="strength"
+              defaultValue={sku.strength ?? ""}
+              placeholder="e.g. 10mg"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Vial size
+            <input
+              name="vialSize"
+              defaultValue={sku.vialSize ?? ""}
+              placeholder="e.g. 3ml"
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Minimum quantity
             <input
               name="minQuantity"
               type="number"
@@ -157,7 +165,7 @@ export default async function SkuEditorPage({
               className={`${inputClass} mt-1`}
             />
           </label>
-          <label className="text-xs text-slate-500">
+          <label className="text-xs font-medium text-slate-600">
             Qty on hand
             <input
               name="quantityOnHand"
@@ -167,124 +175,115 @@ export default async function SkuEditorPage({
               className={`${inputClass} mt-1`}
             />
           </label>
+          <div className="col-span-2 mt-1 border-t border-slate-100 pt-3 md:col-span-4">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Prices (blank tier = uses standard price)
+            </div>
+          </div>
+          <label className="text-xs font-medium text-slate-600">
+            Standard price $
+            <input
+              name="basePrice"
+              type="number"
+              step="0.01"
+              min="0"
+              defaultValue={Number(sku.basePrice).toFixed(2)}
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+          {canControlPricing && tiers.map((tier) => {
+            const tierPrice = sku.tierPrices.find(
+              (price) => price.tierId === tier.id,
+            );
+            return (
+              <label
+                key={tier.id}
+                className="text-xs font-medium text-slate-600"
+              >
+                {tier.name} price $
+                <input type="hidden" name="tierId" value={tier.id} />
+                <input
+                  name="tierPrice"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  defaultValue={
+                    tierPrice ? Number(tierPrice.price).toFixed(2) : ""
+                  }
+                  className={`${inputClass} mt-1`}
+                />
+              </label>
+            );
+          })}
           <button className={`${buttonClass} col-span-2 self-end`}>Save</button>
         </form>
         <p className="mt-2 text-xs text-slate-500">
           Price changes are audited and take effect immediately, including for
-          items already in carts (checkout always reprices).
+          items already in carts (checkout always reprices). Customer-specific
+          negotiated prices live under Price Rules.
         </p>
       </Card>
 
-      {!sku.isBundle ? (
+      {!sku.isBundle && sku.familyId ? (
         <Card title="Lots / batches">
-          <table className={tableClass}>
-            <thead>
-              <tr>
-                <th className={thClass}>Lot</th>
-                <th className={thClass}>Batch</th>
-                <th className={thClass}>Qty</th>
-                <th className={thClass}>Expires</th>
-                <th className={thClass}>Status</th>
-                <th className={thClass}>COA</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sku.lots.map((lot) => {
-                const coa = lot.documents.find((document) => document.isCoa);
-                return (
-                  <tr key={lot.id}>
-                    <td className={tdClass}>
-                      <code className="text-xs">{lot.lotNumber}</code>
-                    </td>
-                    <td className={tdClass}>{lot.batchNumber ?? "—"}</td>
-                    <td className={tdClass}>{lot.quantity}</td>
-                    <td className={tdClass}>
-                      {lot.expirationDate?.toISOString().slice(0, 10) ?? "—"}
-                    </td>
-                    <td className={tdClass}>
-                      <StatusBadge status={lot.status} />
-                    </td>
-                    <td className={tdClass}>
-                      {coa ? (
-                        <a href={coa.url} className="underline" target="_blank" rel="noreferrer">
-                          {coa.name}
-                        </a>
-                      ) : (
-                        <form action={addDocumentAction} className="flex gap-2">
-                          <input type="hidden" name="lotId" value={lot.id} />
-                          <input type="hidden" name="skuId" value={sku.id} />
-                          <input type="hidden" name="isCoa" value="on" />
-                          <input type="hidden" name="returnTo" value={returnTo} />
-                          <input
-                            name="name"
-                            placeholder="COA name"
-                            className={`${inputClass} w-32`}
-                          />
-                          <input
-                            name="url"
-                            placeholder="COA URL"
-                            className={`${inputClass} w-44`}
-                          />
-                          <button className={secondaryButtonClass}>Attach</button>
-                        </form>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {sku.lots.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className={`${tdClass} text-slate-500`}>
-                    No lots recorded.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-          <form
-            action={upsertLotAction}
-            className="mt-4 grid max-w-3xl grid-cols-2 gap-3 md:grid-cols-4"
-          >
-            <input type="hidden" name="skuId" value={sku.id} />
-            <input name="lotNumber" required placeholder="Lot number" className={inputClass} />
-            <input name="batchNumber" placeholder="Batch number" className={inputClass} />
-            <input
-              name="quantity"
-              type="number"
-              min="0"
-              placeholder="Quantity"
-              className={inputClass}
-            />
-            <select
-              name="status"
-              defaultValue="ACTIVE"
-              className="rounded-md border border-slate-300 px-2 py-2 text-sm"
-            >
-              {["ACTIVE", "QUARANTINED", "CONSUMED", "EXPIRED"].map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
-            </select>
-            <label className="text-xs text-slate-500">
-              Manufactured
-              <input name="manufacturedDate" type="date" className={`${inputClass} mt-1`} />
-            </label>
-            <label className="text-xs text-slate-500">
-              Expires
-              <input name="expirationDate" type="date" className={`${inputClass} mt-1`} />
-            </label>
-            <input
-              name="storageInstructions"
-              placeholder="Storage instructions"
-              className={`${inputClass} col-span-2`}
-            />
-            <button className={`${buttonClass} col-span-2`}>
-              Add / update lot
-            </button>
-          </form>
+          <p className="text-sm text-slate-600">
+            Lots are managed at the family level — variants share lot numbers
+            and each lot&apos;s COA covers all of them. Manage lots on the{" "}
+            <a href={`/admin/catalog/${sku.familyId}`} className="underline">
+              {sku.family?.name} family page
+            </a>
+            .
+          </p>
         </Card>
       ) : null}
+
+      <Card title="Images (this variant)">
+        <div className="flex flex-wrap gap-3">
+          {sku.images.map((image) => (
+            <figure key={image.id} className="w-32">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={image.url}
+                alt={image.altText ?? sku.name}
+                className="h-24 w-32 rounded-md border border-slate-200 object-cover"
+              />
+              <figcaption className="mt-1 flex items-center justify-between text-xs text-slate-500">
+                <span className="truncate">{image.altText ?? "—"}</span>
+                <form action={removeImageAction}>
+                  <input type="hidden" name="imageId" value={image.id} />
+                  <input type="hidden" name="returnTo" value={returnTo} />
+                  <button className="underline">Remove</button>
+                </form>
+              </figcaption>
+            </figure>
+          ))}
+          {sku.images.length === 0 ? (
+            <p className="text-sm text-slate-500">No variant-specific images.</p>
+          ) : null}
+        </div>
+        <form action={addImageAction} className="mt-4 flex max-w-2xl flex-wrap gap-3">
+          <input type="hidden" name="skuId" value={sku.id} />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <label className="flex-1 text-xs font-medium text-slate-600">
+            Image URL
+            <input name="url" required className={`${inputClass} mt-1`} />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Alt text
+            <input name="altText" className={`${inputClass} mt-1`} />
+          </label>
+          <label className="text-xs font-medium text-slate-600">
+            Sort order
+            <input
+              name="sortOrder"
+              type="number"
+              defaultValue={0}
+              className={`${inputClass} mt-1 w-24`}
+            />
+          </label>
+          <button className={`${buttonClass} self-end`}>Add image</button>
+        </form>
+      </Card>
 
       <Card title="Documents">
         <ul className="space-y-1 text-sm">

@@ -5,10 +5,12 @@ import { revalidatePath } from "next/cache";
 import { requireTenantStaff } from "@/server/context";
 import {
   addDocument,
+  addImage,
   addRestriction,
   createBundle,
   createFamily,
   createSku,
+  removeImage,
   removeRestriction,
   setFamilyIngredients,
   setFamilySynonyms,
@@ -17,7 +19,34 @@ import {
   updateSku,
   upsertLot,
 } from "@/server/catalog";
+import { setTierPrice } from "@/server/pricing-admin";
+import type { StaffContext } from "@/server/context";
 import type { LotStatus, ProductStatus } from "@/generated/prisma/client";
+
+// Tier prices are edited on the item itself (paired tierId/tierPrice fields).
+// Saving them requires the Price Control permission; the inputs only render
+// for staff who hold it.
+async function saveTierPricesFromForm(
+  ctx: StaffContext,
+  skuId: string,
+  formData: FormData,
+): Promise<void> {
+  const tierIds = formData.getAll("tierId").map(String);
+  if (tierIds.length === 0) return;
+  if (!ctx.can("pricing:control")) {
+    throw new Error("You do not have permission to change tier prices.");
+  }
+  const prices = formData.getAll("tierPrice").map(String);
+  for (let index = 0; index < tierIds.length; index += 1) {
+    await setTierPrice(
+      ctx.tenant.id,
+      tierIds[index],
+      skuId,
+      prices[index] || null,
+      ctx.user.id,
+    );
+  }
+}
 
 function isRedirect(error: unknown): boolean {
   return (
@@ -102,7 +131,7 @@ export async function createSkuAction(formData: FormData): Promise<void> {
   const ctx = await requireTenantStaff("catalog:manage");
   const familyId = String(formData.get("familyId") ?? "");
   try {
-    await createSku(
+    const { id } = await createSku(
       ctx.tenant.id,
       {
         familyId,
@@ -117,6 +146,7 @@ export async function createSkuAction(formData: FormData): Promise<void> {
       },
       ctx.user.id,
     );
+    await saveTierPricesFromForm(ctx, id, formData);
     revalidatePath(`/admin/catalog/${familyId}`);
   } catch (error) {
     if (isRedirect(error)) throw error;
@@ -143,6 +173,7 @@ export async function updateSkuAction(formData: FormData): Promise<void> {
       },
       ctx.user.id,
     );
+    await saveTierPricesFromForm(ctx, skuId, formData);
     revalidatePath(`/admin/catalog/sku/${skuId}`);
   } catch (error) {
     if (isRedirect(error)) throw error;
@@ -242,12 +273,13 @@ export async function addDocumentAction(formData: FormData): Promise<void> {
 
 export async function upsertLotAction(formData: FormData): Promise<void> {
   const ctx = await requireTenantStaff("catalog:manage");
-  const skuId = String(formData.get("skuId") ?? "");
+  const familyId = String(formData.get("familyId") ?? "");
   try {
     await upsertLot(
       ctx.tenant.id,
       {
-        skuId,
+        familyId,
+        skuId: String(formData.get("skuId") ?? "") || undefined,
         lotNumber: String(formData.get("lotNumber") ?? ""),
         batchNumber: String(formData.get("batchNumber") ?? ""),
         quantity: Number(formData.get("quantity") ?? 0) || 0,
@@ -260,9 +292,47 @@ export async function upsertLotAction(formData: FormData): Promise<void> {
       },
       ctx.user.id,
     );
-    revalidatePath(`/admin/catalog/sku/${skuId}`);
+    revalidatePath(`/admin/catalog/${familyId}`);
   } catch (error) {
     if (isRedirect(error)) throw error;
-    errorRedirect(`/admin/catalog/sku/${skuId}`, error);
+    errorRedirect(`/admin/catalog/${familyId}`, error);
+  }
+}
+
+export async function addImageAction(formData: FormData): Promise<void> {
+  const ctx = await requireTenantStaff("catalog:manage");
+  const returnTo = String(formData.get("returnTo") ?? "/admin/catalog");
+  try {
+    await addImage(
+      ctx.tenant.id,
+      {
+        url: String(formData.get("url") ?? ""),
+        altText: String(formData.get("altText") ?? ""),
+        familyId: String(formData.get("familyId") ?? "") || undefined,
+        skuId: String(formData.get("skuId") ?? "") || undefined,
+        sortOrder: Number(formData.get("sortOrder") ?? 0) || 0,
+      },
+      ctx.user.id,
+    );
+    revalidatePath(returnTo);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(returnTo, error);
+  }
+}
+
+export async function removeImageAction(formData: FormData): Promise<void> {
+  const ctx = await requireTenantStaff("catalog:manage");
+  const returnTo = String(formData.get("returnTo") ?? "/admin/catalog");
+  try {
+    await removeImage(
+      ctx.tenant.id,
+      String(formData.get("imageId") ?? ""),
+      ctx.user.id,
+    );
+    revalidatePath(returnTo);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(returnTo, error);
   }
 }
