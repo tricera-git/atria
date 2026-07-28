@@ -5,8 +5,11 @@ Built per the FYF Gated Commerce Build Codex; the platform itself is
 tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
 deployment).
 
-**Status: Phase A (Foundation) complete** — identity, tenant isolation,
-roles/permissions, platform + tenant admin skeletons, audit infrastructure.
+**Status: Phase B (Customer Onboarding) complete** — Phase A foundation
+(identity, tenant isolation, roles/permissions, admin skeletons, audit) plus
+customer organizations/locations/memberships, configurable application forms
+with conditional fields, approval workflow, invitations, terms acceptance, and
+the customer portal with the account selector.
 
 ## Stack
 
@@ -84,7 +87,11 @@ npm run dev
 - Platform admin: http://localhost:3000/platform — `cfisk@tricera.io`
 - Tenant admin: http://fyf-medical.localhost:3000/admin — `admin@fyfmedical.com`
   (also seeded: ops@, sarah@, accounting@fyfmedical.com)
-- All dev passwords: `Welcome1234!!`
+- Customer portal: http://fyf-medical.localhost:3000/portal —
+  `dan@pureaesthetics.example` (Owner), `kerry@pureaesthetics.example` (Purchaser)
+- Public application form: http://fyf-medical.localhost:3000/apply
+  (a pending "Revive Med Spa" application is seeded for review demos)
+- All dev passwords: `Welcome1234!!` — the login page also has one-click dev sign-in
 
 ```bash
 npm test            # vitest: permission resolution, host parsing, tenant isolation
@@ -119,9 +126,20 @@ tests/                 # vitest suites
 - Money (later phases): `Decimal`; timestamps: `timestamptz` (Prisma `DateTime`).
 - No PHI in Phase 1 (codex §2.4). No raw card data ever (Accept.Blue tokens, Phase E).
 
+## Phase B notes
+
+- Customer permission registry: `src/lib/customer-permissions.ts` (role
+  templates + per-membership grant/revoke overrides, like the staff side).
+- Active-organization selector: cookie `fyf_active_org`, re-validated against
+  memberships on every request (`src/server/customer-context.ts`).
+- Application approval uses optimistic concurrency — a second approver gets
+  "already approved by [name]" (codex §9.2). Approval maps well-known field
+  keys onto the org record and grants the applicant Owner/Admin.
+- Invitations are single-use, email-bound, 7-day expiring tokens. Invited orgs
+  are ACTIVE but `onboardingComplete=false` until required data is filled in.
+
 ## Next phases
 
-Phase B: customer orgs/locations/memberships, applications + custom fields,
-approval, invitations, terms acceptance, account selector. Then catalog (C),
-pricing (D), commerce (E), fulfillment (F), growth (G), automation/API (H),
-reporting polish (I).
+Phase C: catalog (families, SKUs/variants, tags/synonyms, bundles,
+restrictions, search, documents, lots/COA). Then pricing (D), commerce (E),
+fulfillment (F), growth (G), automation/API (H), reporting polish (I).

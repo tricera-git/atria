@@ -60,9 +60,23 @@ export default async function SettingsPage() {
           <button className={buttonClass}>Save</button>
         </form>
       </Card>
+      <Card title="More settings">
+        <ul className="space-y-1 text-sm">
+          <li>
+            <a href="/admin/settings/onboarding" className="underline">
+              Onboarding form fields
+            </a>
+          </li>
+          <li>
+            <a href="/admin/settings/terms" className="underline">
+              Terms &amp; conditions
+            </a>
+          </li>
+        </ul>
+      </Card>
       <p className="text-xs text-slate-500">
-        Domains, email sending, onboarding fields, payments, API keys, and
-        webhooks arrive in later phases.
+        Domains, email sending, payments, API keys, and webhooks arrive in
+        later phases.
       </p>
     </div>
   );

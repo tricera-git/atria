@@ -23,19 +23,27 @@ async function requestMeta(): Promise<RequestMeta> {
   };
 }
 
-// Post-login destination: platform members land on /platform, staff of the
-// current host's tenant land on /admin. (Customer storefront arrives Phase B.)
+// Post-login destination: staff of the current host's tenant land on /admin,
+// customers of the tenant land on /portal, platform members on /platform.
 export async function destinationForUser(userId: string): Promise<string> {
-  const platform = await prisma.platformMembership.findUnique({
-    where: { userId },
-  });
   const tenant = await getActiveTenant();
   if (tenant) {
     const staff = await prisma.tenantStaffMembership.findUnique({
       where: { tenantId_userId: { tenantId: tenant.id, userId } },
     });
     if (staff?.status === "ACTIVE") return "/admin";
+    const customer = await prisma.customerMembership.findFirst({
+      where: {
+        userId,
+        status: "ACTIVE",
+        organization: { tenantId: tenant.id },
+      },
+    });
+    if (customer) return "/portal";
   }
+  const platform = await prisma.platformMembership.findUnique({
+    where: { userId },
+  });
   if (platform) return "/platform";
   return "/?error=no_access";
 }

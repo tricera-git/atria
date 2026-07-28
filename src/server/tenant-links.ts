@@ -26,18 +26,39 @@ export async function accessLinksForUser(
   userId: string,
   currentHost: string,
 ): Promise<{ platform: boolean; tenants: TenantLink[] }> {
-  const [platform, memberships] = await Promise.all([
+  const [platform, staffMemberships, customerMemberships] = await Promise.all([
     prisma.platformMembership.findUnique({ where: { userId } }),
     prisma.tenantStaffMembership.findMany({
       where: { userId, status: "ACTIVE", tenant: { status: "ACTIVE" } },
       include: { tenant: { include: { domains: true } } },
     }),
+    prisma.customerMembership.findMany({
+      where: {
+        userId,
+        status: "ACTIVE",
+        organization: { tenant: { status: "ACTIVE" } },
+      },
+      include: {
+        organization: {
+          include: { tenant: { include: { domains: true } } },
+        },
+      },
+    }),
   ]);
-  return {
-    platform: Boolean(platform),
-    tenants: memberships.map((membership) => ({
-      tenantName: membership.tenant.name,
-      url: `${tenantBaseUrl(membership.tenant, currentHost)}/admin`,
-    })),
-  };
+  const links: TenantLink[] = staffMemberships.map((membership) => ({
+    tenantName: `${membership.tenant.name} — Tenant Admin`,
+    url: `${tenantBaseUrl(membership.tenant, currentHost)}/admin`,
+  }));
+  const seen = new Set(links.map((l) => l.url));
+  for (const membership of customerMemberships) {
+    const url = `${tenantBaseUrl(membership.organization.tenant, currentHost)}/portal`;
+    if (!seen.has(url)) {
+      seen.add(url);
+      links.push({
+        tenantName: `${membership.organization.tenant.name} — Customer Portal`,
+        url,
+      });
+    }
+  }
+  return { platform: Boolean(platform), tenants: links };
 }

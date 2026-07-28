@@ -57,7 +57,7 @@ export default async function LandingPage({
                     href={link.url}
                     className="block rounded-md border border-amber-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-amber-100"
                   >
-                    {link.tenantName} — Tenant Admin
+                    {link.tenantName}
                   </a>
                 ))}
               </div>
@@ -86,7 +86,10 @@ export default async function LandingPage({
 
         {tenant ? (
           <p className="text-sm text-slate-500">
-            New customer? Applications open in a later phase.
+            New customer?{" "}
+            <Link href="/apply" className="underline">
+              Apply for an account
+            </Link>
           </p>
         ) : null}
       </div>

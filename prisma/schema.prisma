@@ -26,11 +26,17 @@ model User {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  sessions           UserSession[]
-  magicLinkTokens    MagicLinkToken[]
-  platformMembership PlatformMembership?
-  staffMemberships   TenantStaffMembership[]
-  auditEntries       AuditLog[]              @relation("AuditActor")
+  sessions            UserSession[]
+  magicLinkTokens     MagicLinkToken[]
+  platformMembership  PlatformMembership?
+  staffMemberships    TenantStaffMembership[]
+  auditEntries        AuditLog[]              @relation("AuditActor")
+  customerMemberships CustomerMembership[]
+  applications        Application[]           @relation("Applicant")
+  decidedApplications Application[]           @relation("ApplicationDecider")
+  applicationMessages ApplicationMessage[]
+  invitationsSent     Invitation[]
+  termsAcceptances    TermsAcceptance[]
 
   @@map("users")
 }
@@ -84,11 +90,16 @@ model Tenant {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  branding         TenantBranding?
-  domains          TenantDomain[]
-  roles            StaffRole[]
-  staffMemberships TenantStaffMembership[]
-  auditLogs        AuditLog[]
+  branding              TenantBranding?
+  domains               TenantDomain[]
+  roles                 StaffRole[]
+  staffMemberships      TenantStaffMembership[]
+  auditLogs             AuditLog[]
+  customerOrganizations CustomerOrganization[]
+  applicationFields     ApplicationFieldDefinition[]
+  applications          Application[]
+  invitations           Invitation[]
+  termsVersions         TermsVersion[]
 
   @@map("tenants")
 }
@@ -191,6 +202,262 @@ model PlatformMembership {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("platform_memberships")
+}
+
+// ─── Customer organizations (Phase B) ────────────────────────────────────────
+// A customer is an organization (codex §5). Users join organizations through
+// CustomerMembership — the same global identity can belong to many orgs across
+// many tenants. Statuses per codex §12.
+
+enum CustomerOrgStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  DECLINED
+}
+
+model CustomerOrganization {
+  id                 String            @id @default(cuid())
+  tenantId           String
+  legalName          String
+  dba                String?
+  ein                String?
+  businessType       String?
+  npi                String?
+  licenseState       String?
+  website            String?
+  estimatedVolume    String?
+  intendedUse        String?
+  status             CustomerOrgStatus @default(PENDING)
+  // Invited orgs are approved for access but must still complete required
+  // application data (codex §10).
+  onboardingComplete Boolean           @default(false)
+  assignedSalesRepId String?
+  applicationId      String?           @unique
+  approvedAt         DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  tenant           Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  locations        CustomerLocation[]
+  memberships      CustomerMembership[]
+  termsAcceptances TermsAcceptance[]
+  invitations      Invitation[]
+
+  @@index([tenantId, status])
+  @@map("customer_organizations")
+}
+
+model CustomerLocation {
+  id            String   @id @default(cuid())
+  customerOrgId String
+  name          String
+  address1      String?
+  address2      String?
+  city          String?
+  state         String?
+  postalCode    String?
+  country       String   @default("US")
+  phone         String?
+  contactName   String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+
+  @@index([customerOrgId])
+  @@map("customer_locations")
+}
+
+// Customer roles are templates (codex §6) with per-user grant/revoke overrides;
+// see src/lib/customer-permissions.ts for the registry. Location Managers are
+// limited to the location ids listed on their membership.
+
+enum CustomerRoleType {
+  OWNER_ADMIN
+  PURCHASER
+  FINANCE
+  VIEW_ONLY
+  LOCATION_MANAGER
+}
+
+model CustomerMembership {
+  id                String           @id @default(cuid())
+  customerOrgId     String
+  userId            String
+  role              CustomerRoleType
+  status            MembershipStatus @default(ACTIVE)
+  permissionGrants  String[]
+  permissionRevokes String[]
+  locationIds       String[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([customerOrgId, userId])
+  @@index([userId])
+  @@map("customer_memberships")
+}
+
+// ─── Applications (Phase B) ──────────────────────────────────────────────────
+// Tenant-configurable onboarding forms (codex §9). Field definitions drive the
+// public /apply form; submitted values are stored as JSON keyed by field key so
+// submissions keep their shape even after the form changes.
+
+enum ApplicationFieldType {
+  SHORT_TEXT
+  LONG_TEXT
+  EMAIL
+  PHONE
+  NUMBER
+  CURRENCY
+  DROPDOWN
+  MULTI_SELECT
+  CHECKBOX
+  RADIO
+  DATE
+  FILE
+  ACKNOWLEDGEMENT
+}
+
+model ApplicationFieldDefinition {
+  id        String               @id @default(cuid())
+  tenantId  String
+  key       String
+  label     String
+  type      ApplicationFieldType
+  required  Boolean              @default(false)
+  // Options for dropdown/multi-select/radio
+  options   Json?
+  // Conditional visibility, e.g. {"field":"business_type","equals":["Medical Practice"]}
+  visibleIf Json?
+  helpText  String?
+  sortOrder Int                  @default(0)
+  isActive  Boolean              @default(true)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@map("application_field_definitions")
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  INFO_REQUESTED
+  APPROVED
+  DECLINED
+}
+
+model Application {
+  id              String            @id @default(cuid())
+  tenantId        String
+  email           String
+  displayName     String
+  applicantUserId String?
+  status          ApplicationStatus @default(SUBMITTED)
+  data            Json
+  submittedAt     DateTime          @default(now())
+  decidedAt       DateTime?
+  decidedById     String?
+  declineReason   String?
+  customerOrgId   String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  tenant    Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  applicant User?                @relation("Applicant", fields: [applicantUserId], references: [id], onDelete: SetNull)
+  decidedBy User?                @relation("ApplicationDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  messages  ApplicationMessage[]
+
+  @@index([tenantId, status])
+  @@map("applications")
+}
+
+// Request-for-information thread between staff and applicant (codex §9.2).
+model ApplicationMessage {
+  id            String   @id @default(cuid())
+  applicationId String
+  authorUserId  String?
+  isStaff       Boolean
+  body          String
+  createdAt     DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  author      User?       @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@index([applicationId])
+  @@map("application_messages")
+}
+
+// ─── Invitations (Phase B) ───────────────────────────────────────────────────
+// Single-use, email-bound, expiring tokens (codex §10). Staff invitations
+// fast-track a new organization; customer admins invite users into their org.
+
+model Invitation {
+  id            String            @id @default(cuid())
+  tenantId      String
+  email         String
+  invitedById   String
+  // Either an existing org (user invite) or a new org name (customer invite)
+  customerOrgId String?
+  newOrgName    String?
+  role          CustomerRoleType  @default(OWNER_ADMIN)
+  tokenHash     String            @unique
+  expiresAt     DateTime
+  acceptedAt    DateTime?
+  createdAt     DateTime          @default(now())
+
+  tenant       Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy    User                  @relation(fields: [invitedById], references: [id])
+  organization CustomerOrganization? @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("invitations")
+}
+
+// ─── Terms acceptance (Phase B) ──────────────────────────────────────────────
+// Terms are universal per tenant; acceptance is a lightweight evidence trail
+// (codex §11). Customers are not re-prompted on every change.
+
+model TermsVersion {
+  id        String   @id @default(cuid())
+  tenantId  String
+  version   Int
+  content   String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  acceptances TermsAcceptance[]
+
+  @@unique([tenantId, version])
+  @@map("terms_versions")
+}
+
+model TermsAcceptance {
+  id             String   @id @default(cuid())
+  tenantId       String
+  termsVersionId String
+  customerOrgId  String
+  userId         String
+  acceptedAt     DateTime @default(now())
+  ipAddress      String?
+  userAgent      String?
+
+  termsVersion TermsVersion         @relation(fields: [termsVersionId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([termsVersionId, customerOrgId, userId])
+  @@index([customerOrgId])
+  @@map("terms_acceptances")
 }
 
 // ─── Audit log ───────────────────────────────────────────────────────────────

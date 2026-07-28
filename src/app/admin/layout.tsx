@@ -6,6 +6,8 @@ import { logoutAction } from "@/app/login/actions";
 
 const NAV = [
   { href: "/admin", label: "Dashboard" },
+  { href: "/admin/applications", label: "Applications" },
+  { href: "/admin/customers", label: "Customers" },
   { href: "/admin/staff", label: "Staff" },
   { href: "/admin/roles", label: "Roles & Permissions" },
   { href: "/admin/settings", label: "Settings" },

@@ -1,0 +1,94 @@
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import { requireCustomer } from "@/server/customer-context";
+import { orgHasAcceptedActiveTerms } from "@/server/terms";
+import { CUSTOMER_ROLE_LABELS } from "@/lib/customer-permissions";
+import { Card, StatCard, StatusBadge } from "@/components/ui";
+
+export default async function PortalHome() {
+  const ctx = await requireCustomer();
+  const [locationCount, memberCount, termsAccepted, openApplication] =
+    await Promise.all([
+      prisma.customerLocation.count({
+        where: { customerOrgId: ctx.organization.id, isActive: true },
+      }),
+      prisma.customerMembership.count({
+        where: { customerOrgId: ctx.organization.id, status: "ACTIVE" },
+      }),
+      orgHasAcceptedActiveTerms(ctx.tenant.id, ctx.organization.id),
+      prisma.application.findFirst({
+        where: {
+          tenantId: ctx.tenant.id,
+          applicantUserId: ctx.user.id,
+          status: { in: ["SUBMITTED", "UNDER_REVIEW", "INFO_REQUESTED"] },
+        },
+      }),
+    ]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-3">
+        <h1 className="text-xl font-semibold">{ctx.organization.legalName}</h1>
+        <StatusBadge status={ctx.organization.status} />
+        <span className="text-sm text-slate-500">
+          You are {CUSTOMER_ROLE_LABELS[ctx.membership.role]}
+        </span>
+      </div>
+
+      {!ctx.organization.onboardingComplete ? (
+        <Card>
+          <p className="text-sm text-amber-700">
+            Your account setup isn&apos;t finished — some required business
+            details are missing. Please{" "}
+            <Link href="/apply" className="underline">
+              complete your application details
+            </Link>
+            .
+          </p>
+        </Card>
+      ) : null}
+
+      {openApplication ? (
+        <Card>
+          <p className="text-sm text-slate-700">
+            Your application is{" "}
+            <span className="font-medium">
+              {openApplication.status.replace("_", " ").toLowerCase()}
+            </span>
+            .{" "}
+            <Link href="/portal/application" className="underline">
+              View application
+            </Link>
+          </p>
+        </Card>
+      ) : null}
+
+      {!termsAccepted ? (
+        <Card>
+          <p className="text-sm text-amber-700">
+            Terms acceptance is required before your first order.{" "}
+            <Link href="/portal/terms" className="underline">
+              Review and accept the terms
+            </Link>
+            .
+          </p>
+        </Card>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Locations" value={locationCount} />
+        <StatCard label="Users" value={memberCount} />
+        <StatCard label="Shop" value="Phase C" />
+        <StatCard label="Orders" value="Phase E" />
+      </div>
+
+      <Card title="Coming soon">
+        <p className="text-sm text-slate-600">
+          The product catalog, ordering, loyalty, and store credit arrive in
+          upcoming phases. For now you can manage your organization, locations,
+          users, and terms.
+        </p>
+      </Card>
+    </div>
+  );
+}

@@ -1,0 +1,179 @@
+"use client";
+
+import { useState } from "react";
+import { isFieldVisible, parseOptions } from "@/lib/application-fields";
+import { buttonClass, inputClass } from "@/components/ui";
+
+export interface FieldSpec {
+  key: string;
+  label: string;
+  type: string;
+  required: boolean;
+  options: unknown;
+  visibleIf: unknown;
+  helpText: string | null;
+}
+
+// Renders the tenant-configured application form with conditional visibility
+// (codex §9.1). Validation is authoritative on the server; this only drives
+// which fields display.
+export function ApplyForm({
+  fields,
+  action,
+}: {
+  fields: FieldSpec[];
+  action: (formData: FormData) => Promise<void>;
+}) {
+  const [values, setValues] = useState<Record<string, unknown>>({});
+
+  function setValue(key: string, value: unknown) {
+    setValues((prev) => ({ ...prev, [key]: value }));
+  }
+
+  return (
+    <form action={action} className="space-y-4">
+      <label className="block text-sm font-medium">
+        Contact email
+        <input
+          name="email"
+          type="email"
+          required
+          autoComplete="email"
+          className={`${inputClass} mt-1`}
+        />
+        <span className="mt-1 block text-xs font-normal text-slate-500">
+          Your account and application updates use this address.
+        </span>
+      </label>
+
+      {fields.map((field) => {
+        if (!isFieldVisible(field, values)) return null;
+        const options = parseOptions(field.options);
+        const requiredMark = field.required ? " *" : "";
+        return (
+          <div key={field.key}>
+            {field.type === "ACKNOWLEDGEMENT" || field.type === "CHECKBOX" ? (
+              <label className="flex items-start gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  name={field.key}
+                  value="true"
+                  required={field.required && field.type === "ACKNOWLEDGEMENT"}
+                  onChange={(e) => setValue(field.key, e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  {field.label}
+                  {requiredMark}
+                </span>
+              </label>
+            ) : field.type === "LONG_TEXT" ? (
+              <label className="block text-sm font-medium">
+                {field.label}
+                {requiredMark}
+                <textarea
+                  name={field.key}
+                  rows={3}
+                  required={field.required}
+                  onChange={(e) => setValue(field.key, e.target.value)}
+                  className={`${inputClass} mt-1`}
+                />
+              </label>
+            ) : field.type === "DROPDOWN" ? (
+              <label className="block text-sm font-medium">
+                {field.label}
+                {requiredMark}
+                <select
+                  name={field.key}
+                  required={field.required}
+                  defaultValue=""
+                  onChange={(e) => setValue(field.key, e.target.value)}
+                  className={`${inputClass} mt-1`}
+                >
+                  <option value="" disabled>
+                    Select…
+                  </option>
+                  {options.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : field.type === "RADIO" ? (
+              <fieldset className="text-sm font-medium">
+                <legend>
+                  {field.label}
+                  {requiredMark}
+                </legend>
+                <div className="mt-1 space-y-1">
+                  {options.map((option) => (
+                    <label key={option} className="flex items-center gap-2 font-normal">
+                      <input
+                        type="radio"
+                        name={field.key}
+                        value={option}
+                        required={field.required}
+                        onChange={(e) => setValue(field.key, e.target.value)}
+                      />
+                      {option}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : field.type === "MULTI_SELECT" ? (
+              <fieldset className="text-sm font-medium">
+                <legend>
+                  {field.label}
+                  {requiredMark}
+                </legend>
+                <div className="mt-1 space-y-1">
+                  {options.map((option) => (
+                    <label key={option} className="flex items-center gap-2 font-normal">
+                      <input type="checkbox" name={field.key} value={option} />
+                      {option}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : field.type === "FILE" ? (
+              <p className="text-sm text-slate-500">
+                {field.label}: document upload will be requested after review.
+              </p>
+            ) : (
+              <label className="block text-sm font-medium">
+                {field.label}
+                {requiredMark}
+                <input
+                  name={field.key}
+                  type={
+                    field.type === "EMAIL"
+                      ? "email"
+                      : field.type === "NUMBER" || field.type === "CURRENCY"
+                        ? "number"
+                        : field.type === "DATE"
+                          ? "date"
+                          : field.type === "PHONE"
+                            ? "tel"
+                            : "text"
+                  }
+                  step={field.type === "CURRENCY" ? "0.01" : undefined}
+                  required={field.required}
+                  onChange={(e) => setValue(field.key, e.target.value)}
+                  className={`${inputClass} mt-1`}
+                />
+              </label>
+            )}
+            {field.helpText ? (
+              <p className="mt-1 text-xs text-slate-500">{field.helpText}</p>
+            ) : null}
+          </div>
+        );
+      })}
+
+      <button type="submit" className={`${buttonClass} w-full`}>
+        Submit application
+      </button>
+    </form>
+  );
+}

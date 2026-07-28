@@ -16,6 +16,8 @@ const DEV_ACCOUNTS = {
     { label: "Operations", email: "ops@fyfmedical.com" },
     { label: "Sales", email: "sarah@fyfmedical.com" },
     { label: "Accounting", email: "accounting@fyfmedical.com" },
+    { label: "Customer — Owner", email: "dan@pureaesthetics.example" },
+    { label: "Customer — Purchaser", email: "kerry@pureaesthetics.example" },
   ],
 };
 
