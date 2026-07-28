@@ -298,6 +298,223 @@ async function main() {
     });
   }
 
+  // ─── Phase C: catalog (codex §77) ─────────────────────────────────────────
+  async function upsertFamily(input: {
+    name: string;
+    slug: string;
+    description: string;
+    tags: string[];
+    synonyms: string[];
+    ingredients: string[];
+    skus: {
+      name: string;
+      skuCode: string;
+      variantLabel: string;
+      strength?: string;
+      vialSize?: string;
+      basePrice: string;
+      quantityOnHand: number;
+    }[];
+  }) {
+    const family = await prisma.productFamily.upsert({
+      where: { tenantId_slug: { tenantId: tenant.id, slug: input.slug } },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        name: input.name,
+        slug: input.slug,
+        description: input.description,
+      },
+    });
+    for (const tagName of input.tags) {
+      const tag = await prisma.productTag.upsert({
+        where: { tenantId_name: { tenantId: tenant.id, name: tagName } },
+        update: {},
+        create: { tenantId: tenant.id, name: tagName },
+      });
+      await prisma.productTagAssignment.upsert({
+        where: { tagId_familyId: { tagId: tag.id, familyId: family.id } },
+        update: {},
+        create: { tagId: tag.id, familyId: family.id },
+      });
+    }
+    for (const ingredientName of input.ingredients) {
+      const ingredient = await prisma.ingredient.upsert({
+        where: { tenantId_name: { tenantId: tenant.id, name: ingredientName } },
+        update: {},
+        create: { tenantId: tenant.id, name: ingredientName },
+      });
+      await prisma.productIngredient.upsert({
+        where: {
+          ingredientId_familyId: {
+            ingredientId: ingredient.id,
+            familyId: family.id,
+          },
+        },
+        update: {},
+        create: { ingredientId: ingredient.id, familyId: family.id },
+      });
+    }
+    const existingSynonyms = await prisma.productSynonym.findMany({
+      where: { familyId: family.id },
+    });
+    for (const term of input.synonyms) {
+      if (!existingSynonyms.some((s) => s.term === term)) {
+        await prisma.productSynonym.create({
+          data: { tenantId: tenant.id, familyId: family.id, term },
+        });
+      }
+    }
+    const skuIds: Record<string, string> = {};
+    for (const skuInput of input.skus) {
+      const sku = await prisma.productSKU.upsert({
+        where: {
+          tenantId_skuCode: { tenantId: tenant.id, skuCode: skuInput.skuCode },
+        },
+        update: {},
+        create: {
+          tenantId: tenant.id,
+          familyId: family.id,
+          name: skuInput.name,
+          skuCode: skuInput.skuCode,
+          variantLabel: skuInput.variantLabel,
+          strength: skuInput.strength,
+          vialSize: skuInput.vialSize,
+          basePrice: skuInput.basePrice,
+          quantityOnHand: skuInput.quantityOnHand,
+        },
+      });
+      skuIds[skuInput.skuCode] = sku.id;
+    }
+    return { family, skuIds };
+  }
+
+  const bpc = await upsertFamily({
+    name: "BPC-157",
+    slug: "bpc-157",
+    description:
+      "Body Protection Compound peptide. Lyophilized, research and professional use.",
+    tags: ["BPC157"],
+    synonyms: ["BPC157", "BPC 157", "Body Protection Compound"],
+    ingredients: ["BPC-157"],
+    skus: [
+      { name: "BPC-157 5mg", skuCode: "BPC157-5MG", variantLabel: "5mg", strength: "5mg", vialSize: "3ml", basePrice: "45.00", quantityOnHand: 120 },
+      { name: "BPC-157 10mg", skuCode: "BPC157-10MG", variantLabel: "10mg", strength: "10mg", vialSize: "3ml", basePrice: "80.00", quantityOnHand: 80 },
+      { name: "BPC-157 20mg", skuCode: "BPC157-20MG", variantLabel: "20mg", strength: "20mg", vialSize: "5ml", basePrice: "140.00", quantityOnHand: 35 },
+    ],
+  });
+
+  const tb = await upsertFamily({
+    name: "TB-500",
+    slug: "tb-500",
+    description: "Thymosin Beta-4 fragment peptide for professional use.",
+    tags: ["TB500"],
+    synonyms: ["TB500", "Thymosin Beta-4", "Thymosin"],
+    ingredients: ["TB-500"],
+    skus: [
+      { name: "TB-500 5mg", skuCode: "TB500-5MG", variantLabel: "5mg", strength: "5mg", vialSize: "3ml", basePrice: "60.00", quantityOnHand: 90 },
+      { name: "TB-500 10mg", skuCode: "TB500-10MG", variantLabel: "10mg", strength: "10mg", vialSize: "3ml", basePrice: "110.00", quantityOnHand: 60 },
+    ],
+  });
+
+  await upsertFamily({
+    name: "Glow Compound",
+    slug: "glow-compound",
+    description:
+      "GHK-Cu copper peptide blend for skin and recovery protocols.",
+    tags: ["GHKCu"],
+    synonyms: ["GHK-Cu", "GHK Cu", "Copper Peptide"],
+    ingredients: ["GHK-Cu"],
+    skus: [
+      { name: "Glow Compound 50mg", skuCode: "GLOW-50MG", variantLabel: "50mg", strength: "50mg", vialSize: "5ml", basePrice: "95.00", quantityOnHand: 45 },
+    ],
+  });
+
+  // Recovery Stack bundle (§16)
+  const existingBundle = await prisma.productSKU.findUnique({
+    where: {
+      tenantId_skuCode: { tenantId: tenant.id, skuCode: "RECOVERY-STACK" },
+    },
+  });
+  if (!existingBundle) {
+    await prisma.productSKU.create({
+      data: {
+        tenantId: tenant.id,
+        name: "Recovery Stack",
+        skuCode: "RECOVERY-STACK",
+        basePrice: "175.00",
+        isBundle: true,
+        trackInventory: false,
+        components: {
+          create: [
+            { componentSkuId: bpc.skuIds["BPC157-10MG"], quantity: 1 },
+            { componentSkuId: tb.skuIds["TB500-10MG"], quantity: 1 },
+          ],
+        },
+      },
+    });
+  }
+
+  // Demo lot + COA on BPC-157 10mg
+  const demoLot = await prisma.lot.upsert({
+    where: {
+      tenantId_skuId_lotNumber: {
+        tenantId: tenant.id,
+        skuId: bpc.skuIds["BPC157-10MG"],
+        lotNumber: "LOT-2406-A",
+      },
+    },
+    update: {},
+    create: {
+      tenantId: tenant.id,
+      skuId: bpc.skuIds["BPC157-10MG"],
+      lotNumber: "LOT-2406-A",
+      batchNumber: "B-1182",
+      quantity: 80,
+      expirationDate: new Date("2027-06-30"),
+      storageInstructions: "Store at 2–8°C away from light.",
+    },
+  });
+  const existingCoa = await prisma.productDocument.findFirst({
+    where: { lotId: demoLot.id, isCoa: true },
+  });
+  if (!existingCoa) {
+    await prisma.productDocument.create({
+      data: {
+        tenantId: tenant.id,
+        skuId: bpc.skuIds["BPC157-10MG"],
+        lotId: demoLot.id,
+        name: "COA — LOT-2406-A",
+        url: "https://example.com/coa/LOT-2406-A.pdf",
+        isCoa: true,
+      },
+    });
+  }
+
+  // Demo restriction (§15): Revive Med Spa denied BPC-157 20mg
+  const revive = await prisma.customerOrganization.findFirst({
+    where: { tenantId: tenant.id, legalName: "Revive Med Spa" },
+  });
+  if (revive) {
+    const existingRestriction = await prisma.productRestriction.findFirst({
+      where: {
+        tenantId: tenant.id,
+        customerOrgId: revive.id,
+        skuId: bpc.skuIds["BPC157-20MG"],
+      },
+    });
+    if (!existingRestriction) {
+      await prisma.productRestriction.create({
+        data: {
+          tenantId: tenant.id,
+          customerOrgId: revive.id,
+          skuId: bpc.skuIds["BPC157-20MG"],
+          reason: "Demo: high-strength SKU restricted for this account",
+        },
+      });
+    }
+  }
+
   await prisma.auditLog.create({
     data: {
       actorType: "SYSTEM",

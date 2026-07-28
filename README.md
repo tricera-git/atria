@@ -5,11 +5,11 @@ Built per the FYF Gated Commerce Build Codex; the platform itself is
 tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
 deployment).
 
-**Status: Phase B (Customer Onboarding) complete** — Phase A foundation
-(identity, tenant isolation, roles/permissions, admin skeletons, audit) plus
-customer organizations/locations/memberships, configurable application forms
-with conditional fields, approval workflow, invitations, terms acceptance, and
-the customer portal with the account selector.
+**Status: Phase C (Catalog) complete** — Phases A (foundation) and B (customer
+onboarding) plus the full catalog: product families & variant SKUs, bundles,
+tags/synonyms/ingredients, customer-level restrictions, weighted typo-tolerant
+typeahead search, product documents, and the lot/COA model, with the gated
+storefront in the customer portal and full admin catalog management.
 
 ## Stack
 
@@ -138,8 +138,24 @@ tests/                 # vitest suites
 - Invitations are single-use, email-bound, 7-day expiring tokens. Invited orgs
   are ACTIVE but `onboardingComplete=false` until required data is filled in.
 
+## Phase C notes
+
+- Search (`src/server/search.ts`) is the abstraction boundary — Postgres
+  pg_trgm + a `catalog_norm()` SQL function today (BPC157 ≡ BPC-157 ≡ "bpc
+  157"), swappable for Meilisearch/Typesense later. Weights per codex §19;
+  relevance ties sort by price descending. Typeahead: `GET /api/search`
+  (auth + active-org scoped) + debounced client search box.
+- Eligibility (`src/server/catalog-eligibility.ts`): HIDDEN/DISCONTINUED never
+  render; per-org deny restrictions apply at SKU and family level (§15).
+- Bundles are sellable SKUs (`isBundle`) with `BundleComponent` rows —
+  component inventory deduction lands with checkout in Phase E (§16).
+- Lots (§18) hang off SKUs with COAs as `ProductDocument(isCoa)` rows tied to
+  the lot. Documents are URL-based until object storage arrives.
+- `quantityOnHand` on SKUs is display-only cached availability; the full
+  native/external inventory engine is Phase E.
+
 ## Next phases
 
-Phase C: catalog (families, SKUs/variants, tags/synonyms, bundles,
-restrictions, search, documents, lots/COA). Then pricing (D), commerce (E),
+Phase D: pricing — tiers, negotiated customer pricing, quantity rules,
+promotions, scheduled/bulk price changes, price audit. Then commerce (E),
 fulfillment (F), growth (G), automation/API (H), reporting polish (I).

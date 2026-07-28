@@ -78,14 +78,21 @@ export default async function PortalHome() {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Locations" value={locationCount} />
         <StatCard label="Users" value={memberCount} />
-        <StatCard label="Shop" value="Phase C" />
+        <StatCard
+          label="Shop"
+          value={
+            <Link href="/portal/shop" className="underline">
+              Browse
+            </Link>
+          }
+        />
         <StatCard label="Orders" value="Phase E" />
       </div>
 
       <Card title="Coming soon">
         <p className="text-sm text-slate-600">
-          The product catalog, ordering, loyalty, and store credit arrive in
-          upcoming phases. For now you can manage your organization, locations,
+          Ordering, loyalty, and store credit arrive in upcoming phases. You
+          can browse the catalog, and manage your organization, locations,
           users, and terms.
         </p>
       </Card>

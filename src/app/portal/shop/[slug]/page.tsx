@@ -1,0 +1,129 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireCustomer } from "@/server/customer-context";
+import {
+  availabilityLabel,
+  visibleFamilyDetail,
+} from "@/server/catalog-eligibility";
+import { Card, tableClass, tdClass, thClass } from "@/components/ui";
+
+export default async function FamilyPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const ctx = await requireCustomer();
+  const { slug } = await params;
+  const detail = await visibleFamilyDetail(
+    ctx.tenant.id,
+    ctx.organization.id,
+    slug,
+  );
+  if (!detail) notFound();
+  const { family, skus } = detail;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link href="/portal/shop" className="text-sm text-slate-500 underline">
+          ← Shop
+        </Link>
+        <h1 className="mt-1 text-2xl font-semibold">{family.name}</h1>
+        {family.description ? (
+          <p className="mt-2 max-w-2xl text-sm text-slate-600">
+            {family.description}
+          </p>
+        ) : null}
+        <div className="mt-2 flex flex-wrap gap-1">
+          {family.tagAssignments.map((assignment) => (
+            <span
+              key={assignment.id}
+              className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
+            >
+              {assignment.tag.name}
+            </span>
+          ))}
+        </div>
+        {family.ingredients.length ? (
+          <p className="mt-2 text-xs text-slate-500">
+            Ingredients:{" "}
+            {family.ingredients
+              .map((assignment) => assignment.ingredient.name)
+              .join(", ")}
+          </p>
+        ) : null}
+      </div>
+
+      <Card title="Options">
+        <table className={tableClass}>
+          <thead>
+            <tr>
+              <th className={thClass}>Variant</th>
+              <th className={thClass}>Strength</th>
+              <th className={thClass}>Vial size</th>
+              <th className={thClass}>Price</th>
+              <th className={thClass}>Availability</th>
+              <th className={thClass}>Min qty</th>
+            </tr>
+          </thead>
+          <tbody>
+            {skus.map((sku) => (
+              <tr key={sku.id}>
+                <td className={`${tdClass} font-medium`}>
+                  {sku.variantLabel ?? sku.name}
+                </td>
+                <td className={tdClass}>{sku.strength ?? "—"}</td>
+                <td className={tdClass}>{sku.vialSize ?? "—"}</td>
+                <td className={tdClass}>
+                  ${Number(sku.basePrice).toFixed(2)}
+                </td>
+                <td className={tdClass}>
+                  {availabilityLabel(
+                    sku.status,
+                    sku.quantityOnHand,
+                    sku.trackInventory,
+                  )}
+                </td>
+                <td className={tdClass}>
+                  {sku.minQuantity > 1 ? sku.minQuantity : "—"}
+                </td>
+              </tr>
+            ))}
+            {skus.length === 0 ? (
+              <tr>
+                <td colSpan={6} className={`${tdClass} text-slate-500`}>
+                  No options available to your account.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+        <p className="mt-3 text-xs text-slate-500">
+          Ordering opens in a later phase.
+        </p>
+      </Card>
+
+      {family.documents.length ? (
+        <Card title="Documents">
+          <ul className="space-y-1 text-sm">
+            {family.documents.map((document) => (
+              <li key={document.id}>
+                <a
+                  href={document.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
+                  {document.name}
+                </a>
+                {document.isCoa ? (
+                  <span className="ml-2 text-xs text-slate-500">COA</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

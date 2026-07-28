@@ -1,0 +1,266 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { requireTenantStaff } from "@/server/context";
+import {
+  Card,
+  ErrorNotice,
+  StatusBadge,
+  buttonClass,
+  inputClass,
+  secondaryButtonClass,
+  tableClass,
+  tdClass,
+  thClass,
+} from "@/components/ui";
+import {
+  addRestrictionAction,
+  createSkuAction,
+  removeRestrictionAction,
+  updateFamilyAction,
+} from "../actions";
+
+const STATUS_OPTIONS = [
+  "ACTIVE",
+  "HIDDEN",
+  "COMING_SOON",
+  "BACKORDERED",
+  "DISCONTINUED",
+  "RESTRICTED",
+  "OUT_OF_STOCK",
+];
+
+export default async function FamilyEditorPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ familyId: string }>;
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const ctx = await requireTenantStaff("catalog:manage");
+  const { familyId } = await params;
+  const query = await searchParams;
+
+  const family = await prisma.productFamily.findFirst({
+    where: { id: familyId, tenantId: ctx.tenant.id },
+    include: {
+      skus: { orderBy: [{ sortOrder: "asc" }, { basePrice: "asc" }] },
+      tagAssignments: { include: { tag: true } },
+      synonyms: true,
+      ingredients: { include: { ingredient: true } },
+      restrictions: { include: { organization: true, sku: true } },
+    },
+  });
+  if (!family) notFound();
+
+  const organizations = await prisma.customerOrganization.findMany({
+    where: { tenantId: ctx.tenant.id },
+    orderBy: { legalName: "asc" },
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link href="/admin/catalog" className="text-sm text-slate-500 underline">
+          ← Catalog
+        </Link>
+        <div className="mt-1 flex items-center gap-3">
+          <h1 className="text-xl font-semibold">{family.name}</h1>
+          <StatusBadge status={family.status.replace("_", " ")} />
+        </div>
+      </div>
+      <ErrorNotice message={query.error} />
+
+      <Card title="Family details, tags, synonyms, ingredients">
+        <form action={updateFamilyAction} className="max-w-2xl space-y-3">
+          <input type="hidden" name="familyId" value={family.id} />
+          <div className="flex gap-3">
+            <input
+              name="name"
+              defaultValue={family.name}
+              className={`${inputClass} flex-1`}
+            />
+            <select
+              name="status"
+              defaultValue={family.status}
+              className="rounded-md border border-slate-300 px-2 py-2 text-sm"
+            >
+              {STATUS_OPTIONS.map((status) => (
+                <option key={status} value={status}>
+                  {status.replace("_", " ")}
+                </option>
+              ))}
+            </select>
+          </div>
+          <textarea
+            name="description"
+            rows={2}
+            defaultValue={family.description ?? ""}
+            placeholder="Description"
+            className={inputClass}
+          />
+          <input
+            name="tags"
+            defaultValue={family.tagAssignments
+              .map((assignment) => assignment.tag.name)
+              .join(", ")}
+            placeholder="Tags (comma-separated)"
+            className={inputClass}
+          />
+          <input
+            name="synonyms"
+            defaultValue={family.synonyms.map((synonym) => synonym.term).join(", ")}
+            placeholder="Search synonyms (comma-separated, e.g. TB500, Thymosin Beta-4)"
+            className={inputClass}
+          />
+          <input
+            name="ingredients"
+            defaultValue={family.ingredients
+              .map((assignment) => assignment.ingredient.name)
+              .join(", ")}
+            placeholder="Ingredients (comma-separated)"
+            className={inputClass}
+          />
+          <button className={buttonClass}>Save family</button>
+        </form>
+      </Card>
+
+      <Card title="Variants / SKUs">
+        <table className={tableClass}>
+          <thead>
+            <tr>
+              <th className={thClass}>Name</th>
+              <th className={thClass}>Code</th>
+              <th className={thClass}>Strength</th>
+              <th className={thClass}>Price</th>
+              <th className={thClass}>Qty on hand</th>
+              <th className={thClass}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {family.skus.map((sku) => (
+              <tr key={sku.id}>
+                <td className={tdClass}>
+                  <Link
+                    href={`/admin/catalog/sku/${sku.id}`}
+                    className="font-medium underline"
+                  >
+                    {sku.name}
+                  </Link>
+                </td>
+                <td className={tdClass}>
+                  <code className="text-xs">{sku.skuCode}</code>
+                </td>
+                <td className={tdClass}>{sku.strength ?? "—"}</td>
+                <td className={tdClass}>${Number(sku.basePrice).toFixed(2)}</td>
+                <td className={tdClass}>{sku.quantityOnHand}</td>
+                <td className={tdClass}>
+                  <StatusBadge status={sku.status.replace("_", " ")} />
+                </td>
+              </tr>
+            ))}
+            {family.skus.length === 0 ? (
+              <tr>
+                <td colSpan={6} className={`${tdClass} text-slate-500`}>
+                  No SKUs yet.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+        <form
+          action={createSkuAction}
+          className="mt-4 grid max-w-3xl grid-cols-2 gap-3 md:grid-cols-4"
+        >
+          <input type="hidden" name="familyId" value={family.id} />
+          <input
+            name="name"
+            required
+            placeholder={`Name (e.g. ${family.name} 10mg)`}
+            className={`${inputClass} col-span-2`}
+          />
+          <input name="skuCode" required placeholder="SKU code" className={inputClass} />
+          <input name="variantLabel" placeholder="Variant label" className={inputClass} />
+          <input name="strength" placeholder="Strength (e.g. 10mg)" className={inputClass} />
+          <input name="vialSize" placeholder="Vial size (e.g. 3ml)" className={inputClass} />
+          <input
+            name="basePrice"
+            required
+            type="number"
+            step="0.01"
+            min="0"
+            placeholder="Price"
+            className={inputClass}
+          />
+          <input
+            name="quantityOnHand"
+            type="number"
+            min="0"
+            placeholder="Qty on hand"
+            className={inputClass}
+          />
+          <button className={`${buttonClass} col-span-2`}>Add SKU</button>
+        </form>
+      </Card>
+
+      <Card title="Customer restrictions (family-wide)">
+        <ul className="space-y-2 text-sm">
+          {family.restrictions
+            .filter((restriction) => !restriction.skuId)
+            .map((restriction) => (
+              <li key={restriction.id} className="flex items-center gap-3">
+                <span>
+                  Denied to{" "}
+                  <span className="font-medium">
+                    {restriction.organization.legalName}
+                  </span>
+                  {restriction.reason ? ` — ${restriction.reason}` : ""}
+                </span>
+                <form action={removeRestrictionAction}>
+                  <input type="hidden" name="restrictionId" value={restriction.id} />
+                  <input
+                    type="hidden"
+                    name="returnTo"
+                    value={`/admin/catalog/${family.id}`}
+                  />
+                  <button className={secondaryButtonClass}>Remove</button>
+                </form>
+              </li>
+            ))}
+          {family.restrictions.filter((r) => !r.skuId).length === 0 ? (
+            <li className="text-slate-500">
+              No family-wide restrictions — available to all approved customers.
+            </li>
+          ) : null}
+        </ul>
+        {organizations.length ? (
+          <form
+            action={addRestrictionAction}
+            className="mt-4 flex max-w-xl flex-wrap gap-3"
+          >
+            <input type="hidden" name="familyId" value={family.id} />
+            <input
+              type="hidden"
+              name="returnTo"
+              value={`/admin/catalog/${family.id}`}
+            />
+            <select
+              name="customerOrgId"
+              required
+              className="flex-1 rounded-md border border-slate-300 px-2 py-2 text-sm"
+            >
+              <option value="">Deny to customer…</option>
+              {organizations.map((organization) => (
+                <option key={organization.id} value={organization.id}>
+                  {organization.legalName}
+                </option>
+              ))}
+            </select>
+            <input name="reason" placeholder="Reason (optional)" className={inputClass} />
+            <button className={buttonClass}>Add restriction</button>
+          </form>
+        ) : null}
+      </Card>
+    </div>
+  );
+}

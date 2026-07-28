@@ -1,0 +1,222 @@
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import { requireTenantStaff } from "@/server/context";
+import {
+  Card,
+  ErrorNotice,
+  StatusBadge,
+  buttonClass,
+  inputClass,
+  tableClass,
+  tdClass,
+  thClass,
+} from "@/components/ui";
+import { createBundleAction, createFamilyAction } from "./actions";
+
+export default async function CatalogPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const ctx = await requireTenantStaff();
+  const params = await searchParams;
+  const canManage = ctx.can("catalog:manage");
+
+  const [families, bundles, componentSkus] = await Promise.all([
+    prisma.productFamily.findMany({
+      where: { tenantId: ctx.tenant.id },
+      include: {
+        _count: { select: { skus: true } },
+        tagAssignments: { include: { tag: true } },
+      },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
+    prisma.productSKU.findMany({
+      where: { tenantId: ctx.tenant.id, isBundle: true },
+      include: { components: { include: { component: true } } },
+      orderBy: { name: "asc" },
+    }),
+    prisma.productSKU.findMany({
+      where: { tenantId: ctx.tenant.id, isBundle: false },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold">Catalog</h1>
+      <ErrorNotice message={params.error} />
+
+      <Card title="Product families">
+        <table className={tableClass}>
+          <thead>
+            <tr>
+              <th className={thClass}>Family</th>
+              <th className={thClass}>Tags</th>
+              <th className={thClass}>SKUs</th>
+              <th className={thClass}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {families.map((family) => (
+              <tr key={family.id}>
+                <td className={tdClass}>
+                  <Link
+                    href={`/admin/catalog/${family.id}`}
+                    className="font-medium underline"
+                  >
+                    {family.name}
+                  </Link>
+                  <span className="ml-2 text-xs text-slate-400">
+                    /{family.slug}
+                  </span>
+                </td>
+                <td className={`${tdClass} text-xs text-slate-500`}>
+                  {family.tagAssignments
+                    .map((assignment) => assignment.tag.name)
+                    .join(", ") || "—"}
+                </td>
+                <td className={tdClass}>{family._count.skus}</td>
+                <td className={tdClass}>
+                  <StatusBadge status={family.status.replace("_", " ")} />
+                </td>
+              </tr>
+            ))}
+            {families.length === 0 ? (
+              <tr>
+                <td colSpan={4} className={`${tdClass} text-slate-500`}>
+                  No product families yet.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+        {canManage ? (
+          <form
+            action={createFamilyAction}
+            className="mt-4 flex max-w-2xl flex-wrap gap-3"
+          >
+            <input
+              name="name"
+              required
+              placeholder="Family name (e.g. BPC-157)"
+              className={`${inputClass} flex-1`}
+            />
+            <input
+              name="description"
+              placeholder="Description (optional)"
+              className={`${inputClass} flex-1`}
+            />
+            <button className={buttonClass}>Create family</button>
+          </form>
+        ) : null}
+      </Card>
+
+      <Card title="Bundles & kits">
+        <table className={tableClass}>
+          <thead>
+            <tr>
+              <th className={thClass}>Bundle</th>
+              <th className={thClass}>SKU</th>
+              <th className={thClass}>Components</th>
+              <th className={thClass}>Price</th>
+              <th className={thClass}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bundles.map((bundle) => (
+              <tr key={bundle.id}>
+                <td className={tdClass}>
+                  <Link
+                    href={`/admin/catalog/sku/${bundle.id}`}
+                    className="font-medium underline"
+                  >
+                    {bundle.name}
+                  </Link>
+                </td>
+                <td className={tdClass}>
+                  <code className="text-xs">{bundle.skuCode}</code>
+                </td>
+                <td className={`${tdClass} text-xs text-slate-500`}>
+                  {bundle.components
+                    .map(
+                      (component) =>
+                        `${component.quantity} × ${component.component.name}`,
+                    )
+                    .join(" · ")}
+                </td>
+                <td className={tdClass}>
+                  ${Number(bundle.basePrice).toFixed(2)}
+                </td>
+                <td className={tdClass}>
+                  <StatusBadge status={bundle.status.replace("_", " ")} />
+                </td>
+              </tr>
+            ))}
+            {bundles.length === 0 ? (
+              <tr>
+                <td colSpan={5} className={`${tdClass} text-slate-500`}>
+                  No bundles yet.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+
+        {canManage && componentSkus.length ? (
+          <form action={createBundleAction} className="mt-4 max-w-2xl space-y-3">
+            <div className="flex flex-wrap gap-3">
+              <input
+                name="name"
+                required
+                placeholder="Bundle name (e.g. Recovery Stack)"
+                className={`${inputClass} flex-1`}
+              />
+              <input
+                name="skuCode"
+                required
+                placeholder="Bundle SKU code"
+                className={inputClass}
+              />
+              <input
+                name="basePrice"
+                required
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="Price"
+                className={inputClass}
+              />
+            </div>
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="flex gap-3">
+                <select
+                  name="componentSkuId"
+                  defaultValue=""
+                  className="flex-1 rounded-md border border-slate-300 px-2 py-2 text-sm"
+                >
+                  <option value="">
+                    {index === 0 ? "Component SKU…" : "Optional component…"}
+                  </option>
+                  {componentSkus.map((sku) => (
+                    <option key={sku.id} value={sku.id}>
+                      {sku.name} ({sku.skuCode})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  name="componentQty"
+                  type="number"
+                  min="1"
+                  defaultValue="1"
+                  className={`${inputClass} w-24`}
+                />
+              </div>
+            ))}
+            <button className={buttonClass}>Create bundle</button>
+          </form>
+        ) : null}
+      </Card>
+    </div>
+  );
+}
