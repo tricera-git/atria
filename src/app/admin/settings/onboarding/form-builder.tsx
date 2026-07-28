@@ -2,25 +2,28 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import Link from "next/link";
 import { inputClass, buttonClass, secondaryButtonClass } from "@/components/ui";
 import {
   createFieldInlineAction,
   saveLayoutAction,
   toggleFieldAction,
+  updateFieldInlineAction,
 } from "./actions";
 
 // Visual form builder for the Customer Onboarding Form: drag field types from
 // the palette onto the canvas, drag cards to reorder (up/down and
 // side-by-side), drag a card's right edge to resize it on a 12-column grid.
-// The canvas mirrors exactly what applicants see on /apply. Layout autosaves.
+// Editing a field's properties happens in a modal. The canvas mirrors exactly
+// what applicants see on /apply. Layout autosaves.
 
 export interface BuilderField {
   key: string;
   label: string;
   type: string;
   required: boolean;
-  condition: string | null;
+  options: string[];
+  visibleIfField: string | null;
+  visibleIfValues: string[];
   helpText: string | null;
   span: number;
   isActive: boolean;
@@ -48,6 +51,20 @@ const PALETTE: { type: string; label: string; icon: string; needsOptions?: boole
   { type: "ACKNOWLEDGEMENT", label: "Acknowledgement", icon: "✓" },
 ];
 
+function typeNeedsOptions(type: string): boolean {
+  return PALETTE.find((entry) => entry.type === type)?.needsOptions ?? false;
+}
+
+function typeLabel(type: string): string {
+  return PALETTE.find((entry) => entry.type === type)?.label ?? type;
+}
+
+// Checkbox-style fields submit "true" when checked, so a condition on them is
+// simply "is checked".
+function isCheckboxType(type: string): boolean {
+  return type === "CHECKBOX" || type === "ACKNOWLEDGEMENT";
+}
+
 const SPAN_STOPS = [3, 4, 6, 8, 9, 12];
 const SPAN_LABELS: Record<number, string> = {
   3: "¼ width",
@@ -72,7 +89,9 @@ function makeDraft(type: string): CanvasItem {
     label: "",
     type,
     required: false,
-    condition: null,
+    options: [],
+    visibleIfField: null,
+    visibleIfValues: [],
     helpText: null,
     span: 12,
     isActive: true,
@@ -84,6 +103,7 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
   const [items, setItems] = useState<CanvasItem[]>(fields);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [resizingKey, setResizingKey] = useState<string | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">(
     "idle",
   );
@@ -100,6 +120,9 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
   }, [items]);
 
   const hasDraft = items.some((item) => item.isDraft);
+  const editingItem = editingKey
+    ? (items.find((item) => item.key === editingKey) ?? null)
+    : null;
 
   const schedulePersist = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -205,11 +228,15 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
     setCreating(true);
     setDraftError(null);
     const draftIndex = itemsRef.current.findIndex((item) => item.isDraft);
+    const options = form.options
+      .split("\n")
+      .map((option) => option.trim())
+      .filter(Boolean);
     const result = await createFieldInlineAction({
       label: form.label,
       type: draft.type,
       required: form.required,
-      options: form.options.split("\n"),
+      options,
       sortOrder: (draftIndex + 1) * 10,
     });
     setCreating(false);
@@ -226,11 +253,42 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
               key: result.key,
               label: form.label.trim(),
               required: form.required,
+              options,
             }
           : item,
       ),
     );
     schedulePersist();
+  };
+
+  // ── Edit modal ─────────────────────────────────────────────────────────────
+  const saveEdit = async (form: {
+    label: string;
+    type: string;
+    required: boolean;
+    options: string[];
+    helpText: string;
+    visibleIfField: string | null;
+    visibleIfValues: string[];
+  }): Promise<string | null> => {
+    const item = itemsRef.current.find((entry) => entry.key === editingKey);
+    if (!item) return "Field not found.";
+    const index = itemsRef.current
+      .filter((entry) => !entry.isDraft)
+      .findIndex((entry) => entry.key === item.key);
+    const result = await updateFieldInlineAction({
+      key: item.key,
+      ...form,
+      sortOrder: (index + 1) * 10,
+    });
+    if (!result.ok) return result.error;
+    setItems((current) =>
+      current.map((entry) =>
+        entry.key === item.key ? { ...entry, ...form } : entry,
+      ),
+    );
+    setEditingKey(null);
+    return null;
   };
 
   // ── Drag right edge to resize ──────────────────────────────────────────────
@@ -284,6 +342,9 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
         return null;
     }
   }, [saveState]);
+
+  const labelForKey = (key: string) =>
+    items.find((item) => item.key === key)?.label ?? key;
 
   return (
     <div>
@@ -340,10 +401,7 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
             <DraftCard
               key={DRAFT_KEY}
               item={item}
-              needsOptions={
-                PALETTE.find((entry) => entry.type === item.type)
-                  ?.needsOptions ?? false
-              }
+              needsOptions={typeNeedsOptions(item.type)}
               error={draftError}
               creating={creating}
               onDragOverCard={(event) => handleDragOver(event, item.key)}
@@ -389,12 +447,18 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
                     </span>
                   </div>
                   <div className="mt-0.5 truncate text-xs text-slate-500">
-                    <code>{item.key}</code> · {item.type.toLowerCase()}
+                    {typeLabel(item.type)}
                     {!item.isActive ? " · disabled" : ""}
                   </div>
-                  {item.condition ? (
+                  {item.visibleIfField ? (
                     <div className="mt-0.5 truncate text-xs text-amber-700">
-                      shows when {item.condition}
+                      shows when {labelForKey(item.visibleIfField)}
+                      {isCheckboxType(
+                        items.find((f) => f.key === item.visibleIfField)?.type ??
+                          "",
+                      )
+                        ? " is checked"
+                        : ` = ${item.visibleIfValues.join(" | ")}`}
                     </div>
                   ) : null}
                 </div>
@@ -405,12 +469,13 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
               {/* Mock input so the canvas reads like the real form */}
               <div className="mt-2 h-8 rounded-md border border-slate-200 bg-slate-50" />
               <div className="mt-2 flex items-center gap-3 text-xs">
-                <Link
-                  href={`/admin/settings/onboarding?edit=${encodeURIComponent(item.key)}#field-properties`}
+                <button
+                  type="button"
+                  onClick={() => setEditingKey(item.key)}
                   className="text-slate-500 underline hover:text-slate-700"
                 >
                   Edit
-                </Link>
+                </button>
                 <form action={toggleFieldAction}>
                   <input type="hidden" name="key" value={item.key} />
                   <input
@@ -442,6 +507,18 @@ export function FormBuilder({ fields }: { fields: BuilderField[] }) {
           </p>
         ) : null}
       </div>
+
+      {editingItem ? (
+        <EditFieldModal
+          key={editingItem.key}
+          item={editingItem}
+          otherFields={items.filter(
+            (item) => !item.isDraft && item.key !== editingItem.key,
+          )}
+          onSave={saveEdit}
+          onClose={() => setEditingKey(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -468,8 +545,6 @@ function DraftCard({
   const [label, setLabel] = useState("");
   const [required, setRequired] = useState(false);
   const [options, setOptions] = useState("");
-  const typeLabel =
-    PALETTE.find((entry) => entry.type === item.type)?.label ?? item.type;
 
   return (
     <div
@@ -480,7 +555,7 @@ function DraftCard({
       className="rounded-md border-2 border-dashed border-slate-400 bg-white p-3 shadow-sm"
     >
       <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-        New {typeLabel} field
+        New {typeLabel(item.type)} field
       </div>
       {error ? (
         <p className="mb-2 text-xs text-red-600">{error}</p>
@@ -537,6 +612,283 @@ function DraftCard({
             className={secondaryButtonClass}
           >
             Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Modal editor for an existing field's properties. The visibility condition is
+// chosen from a dropdown of the other fields by their friendly labels; when
+// the chosen field has predefined options those are offered as checkboxes.
+function EditFieldModal({
+  item,
+  otherFields,
+  onSave,
+  onClose,
+}: {
+  item: CanvasItem;
+  otherFields: CanvasItem[];
+  onSave: (form: {
+    label: string;
+    type: string;
+    required: boolean;
+    options: string[];
+    helpText: string;
+    visibleIfField: string | null;
+    visibleIfValues: string[];
+  }) => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const [label, setLabel] = useState(item.label);
+  const [type, setType] = useState(item.type);
+  const [required, setRequired] = useState(item.required);
+  const [optionsText, setOptionsText] = useState(item.options.join("\n"));
+  const [helpText, setHelpText] = useState(item.helpText ?? "");
+  const [conditionField, setConditionField] = useState(
+    item.visibleIfField ?? "",
+  );
+  const [conditionValues, setConditionValues] = useState<string[]>(
+    item.visibleIfValues,
+  );
+  const [conditionText, setConditionText] = useState(
+    item.visibleIfValues.join(", "),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const controllingField =
+    otherFields.find((field) => field.key === conditionField) ?? null;
+  const controlHasOptions = (controllingField?.options.length ?? 0) > 0;
+  const controlIsCheckbox = controllingField
+    ? isCheckboxType(controllingField.type)
+    : false;
+
+  const pickConditionField = (key: string) => {
+    setConditionField(key);
+    const next = otherFields.find((field) => field.key === key) ?? null;
+    // Checkbox-style fields submit "true"; anything else starts empty.
+    setConditionValues(next && isCheckboxType(next.type) ? ["true"] : []);
+    setConditionText("");
+  };
+
+  const toggleConditionValue = (value: string) => {
+    setConditionValues((current) =>
+      current.includes(value)
+        ? current.filter((entry) => entry !== value)
+        : [...current, value],
+    );
+  };
+
+  const submit = async () => {
+    const values = controlHasOptions
+      ? conditionValues
+      : controlIsCheckbox
+        ? ["true"]
+        : conditionText
+            .split(",")
+            .map((value) => value.trim())
+            .filter(Boolean);
+    if (conditionField && values.length === 0) {
+      setError(
+        "Pick at least one answer for the visibility condition, or set it back to “Always show”.",
+      );
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const failure = await onSave({
+      label,
+      type,
+      required,
+      options: typeNeedsOptions(type)
+        ? optionsText.split("\n").map((option) => option.trim()).filter(Boolean)
+        : [],
+      helpText,
+      visibleIfField: conditionField || null,
+      visibleIfValues: conditionField ? values : [],
+    });
+    setSaving(false);
+    if (failure) setError(failure);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Edit field ${item.label}`}
+        onClick={(event) => event.stopPropagation()}
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-5 shadow-xl"
+      >
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-800">
+              Edit field
+            </h2>
+            <p className="text-xs text-slate-500">
+              Saved as <code>{item.key}</code>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-md px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            ✕
+          </button>
+        </div>
+
+        {error ? <p className="mb-3 text-xs text-red-600">{error}</p> : null}
+
+        <div className="space-y-3">
+          <label className="block text-xs font-medium text-slate-600">
+            Label shown to applicants
+            <input
+              autoFocus
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-xs font-medium text-slate-600">
+              Field type
+              <select
+                value={type}
+                onChange={(event) => setType(event.target.value)}
+                className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-2 text-sm"
+              >
+                {PALETTE.map((entry) => (
+                  <option key={entry.type} value={entry.type}>
+                    {entry.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="mt-5 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={required}
+                onChange={(event) => setRequired(event.target.checked)}
+              />
+              Required
+            </label>
+          </div>
+
+          {typeNeedsOptions(type) ? (
+            <label className="block text-xs font-medium text-slate-600">
+              Options — one per line
+              <textarea
+                rows={4}
+                value={optionsText}
+                onChange={(event) => setOptionsText(event.target.value)}
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+          ) : null}
+
+          <label className="block text-xs font-medium text-slate-600">
+            Help text shown under the field (optional)
+            <input
+              value={helpText}
+              onChange={(event) => setHelpText(event.target.value)}
+              className={`${inputClass} mt-1`}
+            />
+          </label>
+
+          <fieldset className="rounded-md border border-slate-200 p-3">
+            <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Visibility
+            </legend>
+            <label className="block text-xs font-medium text-slate-600">
+              Show this field
+              <select
+                value={conditionField}
+                onChange={(event) => pickConditionField(event.target.value)}
+                className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-2 text-sm"
+              >
+                <option value="">Always</option>
+                {otherFields.map((field) => (
+                  <option key={field.key} value={field.key}>
+                    Only when “{field.label}” matches…
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {controllingField ? (
+              controlHasOptions ? (
+                <div className="mt-2">
+                  <p className="text-xs font-medium text-slate-600">
+                    …the answer to “{controllingField.label}” is any of:
+                  </p>
+                  <div className="mt-1 space-y-1">
+                    {controllingField.options.map((option) => (
+                      <label
+                        key={option}
+                        className="flex items-center gap-2 text-sm font-normal"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={conditionValues.includes(option)}
+                          onChange={() => toggleConditionValue(option)}
+                        />
+                        {option}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : controlIsCheckbox ? (
+                <p className="mt-2 text-xs text-slate-600">
+                  This field will show when “{controllingField.label}” is
+                  checked.
+                </p>
+              ) : (
+                <label className="mt-2 block text-xs font-medium text-slate-600">
+                  …the answer to “{controllingField.label}” is any of
+                  (comma-separated)
+                  <input
+                    value={conditionText}
+                    onChange={(event) => setConditionText(event.target.value)}
+                    placeholder="e.g. Yes, Sometimes"
+                    className={`${inputClass} mt-1`}
+                  />
+                </label>
+              )
+            ) : null}
+          </fieldset>
+        </div>
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className={secondaryButtonClass}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={saving || !label.trim()}
+            onClick={submit}
+            className={buttonClass}
+          >
+            {saving ? "Saving…" : "Save changes"}
           </button>
         </div>
       </div>

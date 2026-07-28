@@ -1,6 +1,5 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireTenantStaff } from "@/server/context";
 import { prisma } from "@/lib/prisma";
@@ -11,50 +10,45 @@ import {
 } from "@/server/applications";
 import type { ApplicationFieldType } from "@/generated/prisma/client";
 
-function isRedirect(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "digest" in error &&
-    String((error as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")
-  );
-}
-
-export async function saveFieldAction(formData: FormData): Promise<void> {
-  const ctx = await requireTenantStaff("settings:manage");
+// Saves edits from the field-properties modal. The key is immutable — it
+// identifies the field being updated.
+export async function updateFieldInlineAction(input: {
+  key: string;
+  label: string;
+  type: string;
+  required: boolean;
+  options: string[];
+  helpText: string;
+  visibleIfField: string | null;
+  visibleIfValues: string[];
+  sortOrder: number;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const options = String(formData.get("options") ?? "")
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const visibleIfValues = String(formData.get("visibleIfValues") ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const ctx = await requireTenantStaff("settings:manage");
     await upsertFieldDefinition(
       ctx.tenant.id,
       {
-        key: String(formData.get("key") ?? "").trim(),
-        label: String(formData.get("label") ?? ""),
-        type: String(formData.get("type") ?? "SHORT_TEXT") as ApplicationFieldType,
-        required: formData.get("required") === "on",
-        options,
-        visibleIfField:
-          String(formData.get("visibleIfField") ?? "").trim() || undefined,
-        visibleIfValues,
-        helpText: String(formData.get("helpText") ?? ""),
-        sortOrder: Number(formData.get("sortOrder") ?? 0) || 0,
+        key: input.key,
+        label: input.label,
+        type: input.type as ApplicationFieldType,
+        required: input.required,
+        options: input.options.map((option) => option.trim()).filter(Boolean),
+        visibleIfField: input.visibleIfField ?? undefined,
+        visibleIfValues: input.visibleIfValues
+          .map((value) => value.trim())
+          .filter(Boolean),
+        helpText: input.helpText,
+        sortOrder: input.sortOrder,
       },
       ctx.user.id,
     );
     revalidatePath("/admin/settings/onboarding");
+    return { ok: true };
   } catch (error) {
-    if (isRedirect(error)) throw error;
-    const message =
-      error instanceof Error ? error.message : "Something went wrong.";
-    redirect(
-      `/admin/settings/onboarding?error=${encodeURIComponent(message)}`,
-    );
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Could not save field.",
+    };
   }
 }
 

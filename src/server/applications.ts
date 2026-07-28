@@ -2,10 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { validateSubmission } from "@/lib/application-fields";
 import { audit } from "@/server/audit";
 import { sendMail } from "@/server/mail";
+import { Prisma } from "@/generated/prisma/client";
 import type {
   Application,
   ApplicationFieldType,
-  Prisma,
 } from "@/generated/prisma/client";
 
 // Maps well-known default field keys onto CustomerOrganization columns at
@@ -376,8 +376,10 @@ export async function upsertFieldDefinition(
       label: input.label.trim(),
       type: input.type,
       required: input.required,
-      options: input.options?.length ? input.options : undefined,
-      visibleIf,
+      // DbNull rather than undefined: an update must be able to CLEAR
+      // previously-set options or a visibility condition.
+      options: input.options?.length ? input.options : Prisma.DbNull,
+      visibleIf: visibleIf ?? Prisma.DbNull,
       helpText: input.helpText?.trim() || null,
       sortOrder: input.sortOrder,
     };
@@ -398,7 +400,11 @@ export async function upsertFieldDefinition(
         action: existing ? "onboarding.field_updated" : "onboarding.field_created",
         entityType: "ApplicationFieldDefinition",
         entityId: input.key,
-        newValue: { ...data, options: input.options ?? null, visibleIf: visibleIf ?? null },
+        newValue: {
+          ...data,
+          options: input.options ?? null,
+          visibleIf: visibleIf ?? null,
+        },
       },
       tx,
     );
