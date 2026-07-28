@@ -90,6 +90,22 @@ export default async function PortalLayout({
         </div>
       ) : null}
       <main className="mx-auto w-full max-w-5xl flex-1 p-6">{children}</main>
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-5xl flex-wrap gap-4 px-6 py-3 text-xs text-slate-500">
+          <Link href="/portal/terms" className="hover:underline">
+            Terms &amp; Conditions
+          </Link>
+          <Link href="/portal/policies/shipping" className="hover:underline">
+            Shipping Policy
+          </Link>
+          <Link href="/portal/policies/refund" className="hover:underline">
+            Refund Policy
+          </Link>
+          <Link href="/portal/policies/privacy" className="hover:underline">
+            Privacy Policy
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }

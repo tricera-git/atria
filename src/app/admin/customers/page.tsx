@@ -117,6 +117,11 @@ export default async function CustomersPage({
           <p className="mt-2 text-xs text-slate-500">
             Invited customers get storefront access immediately but must still
             complete required onboarding data and accept terms before ordering.
+            Inviting many customers?{" "}
+            <Link href="/admin/customers/bulk-invite" className="underline">
+              Bulk upload a CSV
+            </Link>
+            .
           </p>
         </Card>
       ) : null}

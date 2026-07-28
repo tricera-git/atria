@@ -211,6 +211,8 @@ export interface SkuInput {
   status?: ProductStatus;
   minQuantity?: number;
   quantityOnHand?: number;
+  trackInventory?: boolean;
+  sortOrder?: number;
 }
 
 function parsePrice(value: string): Prisma.Decimal {
@@ -251,6 +253,8 @@ export async function createSku(
         status: input.status ?? "ACTIVE",
         minQuantity: Math.max(1, input.minQuantity ?? 1),
         quantityOnHand: Math.max(0, input.quantityOnHand ?? 0),
+        trackInventory: input.trackInventory ?? true,
+        sortOrder: input.sortOrder ?? 0,
       },
     });
     await audit(
@@ -293,6 +297,10 @@ export async function updateSku(
     if (input.quantityOnHand !== undefined) {
       data.quantityOnHand = Math.max(0, input.quantityOnHand);
     }
+    if (input.trackInventory !== undefined) {
+      data.trackInventory = input.trackInventory;
+    }
+    if (input.sortOrder !== undefined) data.sortOrder = input.sortOrder;
 
     // Price changes get a dedicated audit action (codex §20.7)
     if (input.basePrice !== undefined) {

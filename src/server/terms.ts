@@ -1,11 +1,37 @@
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/server/audit";
+import type { PolicyType } from "@/generated/prisma/client";
 
-export async function activeTermsVersion(tenantId: string) {
+// All tenant policies (Terms & Conditions, Shipping, Refund, Privacy) share
+// the same versioning model: publishing a new version deactivates prior
+// versions of the SAME policy type. Acceptance evidence applies to TERMS only.
+
+export const POLICY_LABELS: Record<PolicyType, string> = {
+  TERMS: "Terms & Conditions",
+  SHIPPING: "Shipping Policy",
+  REFUND: "Refund Policy",
+  PRIVACY: "Privacy Policy",
+};
+
+export const POLICY_TYPES = Object.keys(POLICY_LABELS) as PolicyType[];
+
+export async function activePolicyVersion(tenantId: string, type: PolicyType) {
   return prisma.termsVersion.findFirst({
-    where: { tenantId, isActive: true },
+    where: { tenantId, type, isActive: true },
     orderBy: { version: "desc" },
   });
+}
+
+export async function listPolicyVersions(tenantId: string, type: PolicyType) {
+  return prisma.termsVersion.findMany({
+    where: { tenantId, type },
+    orderBy: { version: "desc" },
+    include: { _count: { select: { acceptances: true } } },
+  });
+}
+
+export async function activeTermsVersion(tenantId: string) {
+  return activePolicyVersion(tenantId, "TERMS");
 }
 
 export async function orgHasAcceptedActiveTerms(
@@ -58,27 +84,29 @@ export async function acceptTerms(input: {
   });
 }
 
-// Publishing a new version deactivates prior versions. Customers are NOT
-// required to re-accept (codex §11).
-export async function publishTermsVersion(
+// Publishing a new version deactivates prior versions of the same policy.
+// Customers are NOT required to re-accept terms (codex §11).
+export async function publishPolicyVersion(
   tenantId: string,
+  type: PolicyType,
   content: string,
   actorUserId: string,
 ): Promise<void> {
   const trimmed = content.trim();
-  if (!trimmed) throw new Error("Terms content is required.");
+  if (!trimmed) throw new Error("Policy content is required.");
   await prisma.$transaction(async (tx) => {
     const latest = await tx.termsVersion.findFirst({
-      where: { tenantId },
+      where: { tenantId, type },
       orderBy: { version: "desc" },
     });
     await tx.termsVersion.updateMany({
-      where: { tenantId },
+      where: { tenantId, type },
       data: { isActive: false },
     });
     const version = await tx.termsVersion.create({
       data: {
         tenantId,
+        type,
         version: (latest?.version ?? 0) + 1,
         content: trimmed,
         isActive: true,
@@ -88,12 +116,20 @@ export async function publishTermsVersion(
       {
         tenantId,
         actorUserId,
-        action: "terms.published",
+        action: "policy.published",
         entityType: "TermsVersion",
         entityId: version.id,
-        newValue: { version: version.version },
+        newValue: { type, version: version.version },
       },
       tx,
     );
   });
+}
+
+export async function publishTermsVersion(
+  tenantId: string,
+  content: string,
+  actorUserId: string,
+): Promise<void> {
+  return publishPolicyVersion(tenantId, "TERMS", content, actorUserId);
 }

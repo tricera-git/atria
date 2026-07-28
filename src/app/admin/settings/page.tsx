@@ -68,8 +68,8 @@ export default async function SettingsPage() {
             </a>
           </li>
           <li>
-            <a href="/admin/settings/terms" className="underline">
-              Terms &amp; conditions
+            <a href="/admin/settings/policies" className="underline">
+              Policies (Terms, Shipping, Refund, Privacy)
             </a>
           </li>
         </ul>

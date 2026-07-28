@@ -479,22 +479,31 @@ model Invitation {
   @@map("invitations")
 }
 
-// ─── Terms acceptance (Phase B) ──────────────────────────────────────────────
-// Terms are universal per tenant; acceptance is a lightweight evidence trail
-// (codex §11). Customers are not re-prompted on every change.
+// ─── Policies & terms acceptance (Phase B) ───────────────────────────────────
+// All tenant policies (Terms & Conditions, Shipping, Refund, Privacy) share
+// the same versioning model. Acceptance evidence (codex §11) applies to TERMS;
+// customers are not re-prompted on every change.
+
+enum PolicyType {
+  TERMS
+  SHIPPING
+  REFUND
+  PRIVACY
+}
 
 model TermsVersion {
-  id        String   @id @default(cuid())
+  id        String     @id @default(cuid())
   tenantId  String
+  type      PolicyType @default(TERMS)
   version   Int
   content   String
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
 
   tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   acceptances TermsAcceptance[]
 
-  @@unique([tenantId, version])
+  @@unique([tenantId, type, version])
   @@map("terms_versions")
 }
 
