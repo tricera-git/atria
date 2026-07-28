@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireTenantStaff } from "@/server/context";
+import { prisma } from "@/lib/prisma";
 import {
   saveFieldLayout,
   setFieldActive,
@@ -54,6 +55,59 @@ export async function saveFieldAction(formData: FormData): Promise<void> {
     redirect(
       `/admin/settings/onboarding?error=${encodeURIComponent(message)}`,
     );
+  }
+}
+
+// Creates a field dropped from the palette. The key is generated server-side
+// from the label and made unique, so a palette drop can never overwrite an
+// existing field.
+export async function createFieldInlineAction(input: {
+  label: string;
+  type: string;
+  required: boolean;
+  options: string[];
+  sortOrder: number;
+}): Promise<{ ok: true; key: string } | { ok: false; error: string }> {
+  try {
+    const ctx = await requireTenantStaff("settings:manage");
+    const label = input.label.trim();
+    if (!label) return { ok: false, error: "A label is required." };
+
+    let base = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 60);
+    if (!/^[a-z]/.test(base)) base = `f_${base}`;
+    const existing = await prisma.applicationFieldDefinition.findMany({
+      where: { tenantId: ctx.tenant.id, key: { startsWith: base } },
+      select: { key: true },
+    });
+    const taken = new Set(existing.map((field) => field.key));
+    let key = base;
+    for (let suffix = 2; taken.has(key); suffix += 1) {
+      key = `${base}_${suffix}`;
+    }
+
+    await upsertFieldDefinition(
+      ctx.tenant.id,
+      {
+        key,
+        label,
+        type: input.type as Parameters<typeof upsertFieldDefinition>[1]["type"],
+        required: input.required,
+        options: input.options.map((option) => option.trim()).filter(Boolean),
+        sortOrder: input.sortOrder,
+      },
+      ctx.user.id,
+    );
+    revalidatePath("/admin/settings/onboarding");
+    return { ok: true, key };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Could not create field.",
+    };
   }
 }
 
