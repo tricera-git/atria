@@ -4,14 +4,20 @@ import { requireCustomer } from "@/server/customer-context";
 import { getOrderForOrg } from "@/server/orders";
 import {
   Card,
+  ErrorNotice,
   StatusBadge,
   buttonClass,
+  inputClass,
   secondaryButtonClass,
   tableClass,
   tdClass,
   thClass,
 } from "@/components/ui";
-import { reorderAction } from "../../commerce-actions";
+import {
+  reorderAction,
+  requestCancellationAction,
+  requestReturnAction,
+} from "../../commerce-actions";
 
 interface AddressJson {
   label?: string;
@@ -48,7 +54,7 @@ export default async function OrderDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ placed?: string }>;
+  searchParams: Promise<{ placed?: string; error?: string }>;
 }) {
   const ctx = await requireCustomer("orders:view");
   const { id } = await params;
@@ -140,6 +146,19 @@ export default async function OrderDetailPage({
               ? "FREE"
               : `$${Number(order.shippingTotal).toFixed(2)}`}
           </div>
+          {Number(order.creditApplied) > 0 ? (
+            <div className="text-emerald-700">
+              Store credit applied: −${Number(order.creditApplied).toFixed(2)}
+            </div>
+          ) : null}
+          {order.refunds.length ? (
+            <div className="text-slate-500">
+              Refunded: $
+              {order.refunds
+                .reduce((sum, refund) => sum + Number(refund.amount), 0)
+                .toFixed(2)}
+            </div>
+          ) : null}
           <div className="text-lg font-semibold">
             Total: ${Number(order.total).toFixed(2)}
           </div>
@@ -191,11 +210,166 @@ export default async function OrderDetailPage({
         </Card>
       </div>
 
+      <ErrorNotice message={query.error} />
+
+      {order.shipments.length ? (
+        <Card title="Shipments">
+          <div className="space-y-4">
+            {order.shipments.map((shipment, index) => (
+              <div key={shipment.id} className="text-sm">
+                <div className="flex items-center gap-3">
+                  <span className="font-medium">Shipment {index + 1}</span>
+                  <StatusBadge status={shipment.status} />
+                  <span className="text-slate-500">
+                    {shipment.shippedAt.toISOString().slice(0, 10)}
+                    {shipment.carrier ? ` · ${shipment.carrier}` : ""}
+                    {shipment.trackingNumber
+                      ? ` · tracking ${shipment.trackingNumber}`
+                      : ""}
+                  </span>
+                </div>
+                <ul className="mt-1 space-y-0.5 text-slate-600">
+                  {shipment.items.map((item) => {
+                    const coa = item.lot?.documents[0];
+                    return (
+                      <li key={item.id}>
+                        {item.quantity} × {item.orderItem.name}
+                        {item.lot ? (
+                          <span className="text-xs text-slate-500">
+                            {" "}
+                            · lot {item.lot.lotNumber}
+                            {coa ? (
+                              <>
+                                {" · "}
+                                <a
+                                  href={coa.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="underline"
+                                >
+                                  COA
+                                </a>
+                              </>
+                            ) : (
+                              " · COA for fulfilled lot: not available"
+                            )}
+                          </span>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      {order.cancellationRequests.length ? (
+        <Card title="Cancellation request">
+          {order.cancellationRequests.map((request) => (
+            <p key={request.id} className="text-sm text-slate-700">
+              Status:{" "}
+              <span className="font-medium">
+                {request.status.toLowerCase()}
+              </span>
+              {request.note ? ` — ${request.note}` : ""}
+            </p>
+          ))}
+        </Card>
+      ) : canOrder && order.status === "RECEIVED" ? (
+        <Card title="Request cancellation">
+          <form
+            action={requestCancellationAction}
+            className="flex max-w-xl flex-wrap gap-3"
+          >
+            <input type="hidden" name="orderId" value={order.id} />
+            <input
+              name="reason"
+              placeholder="Reason (optional)"
+              className={`${inputClass} flex-1`}
+            />
+            <button className={secondaryButtonClass}>
+              Request cancellation
+            </button>
+          </form>
+          <p className="mt-2 text-xs text-slate-500">
+            Paid orders are cancelled by our team after review — you&apos;ll get
+            an email when it&apos;s processed.
+          </p>
+        </Card>
+      ) : null}
+
+      {order.returns.length ? (
+        <Card title="Returns">
+          <ul className="space-y-2 text-sm">
+            {order.returns.map((returnRequest) => (
+              <li key={returnRequest.id}>
+                <span className="font-medium">
+                  {returnRequest.rmaNumber
+                    ? `RMA-${returnRequest.rmaNumber}`
+                    : "Return request"}
+                </span>{" "}
+                <StatusBadge status={returnRequest.status} />{" "}
+                <span className="text-slate-500">
+                  {returnRequest.items
+                    .map(
+                      (item) => `${item.quantity} × ${item.orderItem.name}`,
+                    )
+                    .join(", ")}{" "}
+                  → {returnRequest.resolution === "REFUND" ? "refund" : "store credit"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
+      {canOrder &&
+      ["SHIPPED", "DELIVERED"].includes(order.status) &&
+      order.returns.every((r) => r.status === "DECLINED") ? (
+        <Card title="Request a return">
+          <form action={requestReturnAction} className="max-w-xl space-y-3">
+            <input type="hidden" name="orderId" value={order.id} />
+            {order.items.map((item) => (
+              <label
+                key={item.id}
+                className="flex items-center gap-3 text-sm"
+              >
+                <input type="hidden" name="returnItemId" value={item.id} />
+                <input
+                  name="returnQty"
+                  type="number"
+                  min="0"
+                  max={item.quantity}
+                  defaultValue={0}
+                  className={`${inputClass} w-20`}
+                />
+                of {item.quantity} × {item.name}
+              </label>
+            ))}
+            <div className="flex flex-wrap gap-3">
+              <select
+                name="resolution"
+                className="rounded-md border border-slate-300 px-2 py-2 text-sm"
+              >
+                <option value="REFUND">Refund to payment method</option>
+                <option value="STORE_CREDIT">Store credit</option>
+              </select>
+              <input
+                name="reason"
+                placeholder="Reason"
+                className={`${inputClass} flex-1`}
+              />
+              <button className={secondaryButtonClass}>Request return</button>
+            </div>
+          </form>
+        </Card>
+      ) : null}
+
       <p className="text-xs text-slate-500">
         Need a change? Submitted orders can&apos;t be edited — place a new order
-        for additional items, or contact{" "}
-        {ctx.tenant.branding?.supportEmail ?? "support"} to request a
-        cancellation.{" "}
+        for additional items.{" "}
         <Link href="/portal/orders" className="underline">
           Back to orders
         </Link>

@@ -20,6 +20,8 @@ import {
   setCustomerStatusAction,
 } from "../actions";
 import { assignTierAction } from "../../pricing/actions";
+import { grantCreditAction } from "../../orders/actions";
+import { storeCreditBalance } from "@/server/store-credit";
 
 export default async function CustomerDetailPage({
   params,
@@ -48,14 +50,22 @@ export default async function CustomerDetailPage({
     },
   });
   if (!org) notFound();
-  const [termsAccepted, tiers] = await Promise.all([
-    orgHasAcceptedActiveTerms(ctx.tenant.id, org.id),
-    prisma.tier.findMany({
-      where: { tenantId: ctx.tenant.id },
-      orderBy: { rank: "asc" },
-    }),
-  ]);
+  const [termsAccepted, tiers, creditBalance, creditLedger] =
+    await Promise.all([
+      orgHasAcceptedActiveTerms(ctx.tenant.id, org.id),
+      prisma.tier.findMany({
+        where: { tenantId: ctx.tenant.id },
+        orderBy: { rank: "asc" },
+      }),
+      storeCreditBalance(ctx.tenant.id, org.id),
+      prisma.storeCreditLedger.findMany({
+        where: { tenantId: ctx.tenant.id, customerOrgId: org.id },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+    ]);
   const canControlPricing = ctx.can("pricing:control");
+  const canManageCredit = ctx.can("store_credit:manage");
 
   return (
     <div className="space-y-6">
@@ -182,6 +192,56 @@ export default async function CustomerDetailPage({
           </ul>
         </Card>
       </div>
+
+      <Card title={`Store credit — balance $${Number(creditBalance).toFixed(2)}`}>
+        <ul className="space-y-1 text-xs text-slate-600">
+          {creditLedger.map((entry) => (
+            <li key={entry.id}>
+              {entry.createdAt.toISOString().slice(0, 10)} ·{" "}
+              <span
+                className={
+                  Number(entry.amount) >= 0
+                    ? "text-emerald-700"
+                    : "text-slate-800"
+                }
+              >
+                {Number(entry.amount) >= 0 ? "+" : ""}$
+                {Number(entry.amount).toFixed(2)}
+              </span>{" "}
+              · {entry.type.replace("_", " ").toLowerCase()}
+              {entry.note ? ` — ${entry.note}` : ""} · balance $
+              {Number(entry.balanceAfter).toFixed(2)}
+            </li>
+          ))}
+          {creditLedger.length === 0 ? (
+            <li className="text-slate-500">No store credit activity.</li>
+          ) : null}
+        </ul>
+        {canManageCredit ? (
+          <form
+            action={grantCreditAction}
+            className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3"
+          >
+            <input type="hidden" name="customerOrgId" value={org.id} />
+            <input
+              name="amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              placeholder="Amount $"
+              className={`${inputClass} w-28`}
+            />
+            <input
+              name="note"
+              required
+              placeholder="Reason / note"
+              className={`${inputClass} flex-1`}
+            />
+            <button className={secondaryButtonClass}>Grant credit</button>
+          </form>
+        ) : null}
+      </Card>
 
       <Card title="Users">
         <table className={tableClass}>

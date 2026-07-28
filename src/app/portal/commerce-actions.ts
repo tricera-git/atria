@@ -7,6 +7,8 @@ import { loadSavedCart, saveCartAs, setCartItem } from "@/server/cart";
 import { addAddress, addPaymentMethod, removeAddress, removePaymentMethod } from "@/server/account";
 import { CheckoutError, placeOrder } from "@/server/checkout";
 import { reorder } from "@/server/orders";
+import { requestCancellation, requestReturn } from "@/server/fulfillment";
+import type { ReturnResolution } from "@/generated/prisma/client";
 
 function isRedirect(error: unknown): boolean {
   return (
@@ -187,6 +189,53 @@ export async function placeOrderAction(formData: FormData): Promise<void> {
     errorRedirect("/portal/checkout", new Error("Something went wrong."));
   }
   redirect(`/portal/orders/${placed.orderId}?placed=1`);
+}
+
+export async function requestCancellationAction(
+  formData: FormData,
+): Promise<void> {
+  const ctx = await requireCustomer("orders:place");
+  const orderId = String(formData.get("orderId") ?? "");
+  try {
+    await requestCancellation({
+      tenantId: ctx.tenant.id,
+      customerOrgId: ctx.organization.id,
+      orderId,
+      userId: ctx.user.id,
+      reason: String(formData.get("reason") ?? ""),
+    });
+    revalidatePath(`/portal/orders/${orderId}`);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(`/portal/orders/${orderId}`, error);
+  }
+}
+
+export async function requestReturnAction(formData: FormData): Promise<void> {
+  const ctx = await requireCustomer("orders:place");
+  const orderId = String(formData.get("orderId") ?? "");
+  try {
+    const orderItemIds = formData.getAll("returnItemId").map(String);
+    const quantities = formData.getAll("returnQty").map(Number);
+    await requestReturn({
+      tenantId: ctx.tenant.id,
+      customerOrgId: ctx.organization.id,
+      orderId,
+      userId: ctx.user.id,
+      resolution: String(
+        formData.get("resolution") ?? "REFUND",
+      ) as ReturnResolution,
+      reason: String(formData.get("reason") ?? ""),
+      items: orderItemIds.map((orderItemId, index) => ({
+        orderItemId,
+        quantity: quantities[index] || 0,
+      })),
+    });
+    revalidatePath(`/portal/orders/${orderId}`);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(`/portal/orders/${orderId}`, error);
+  }
 }
 
 export async function reorderAction(formData: FormData): Promise<void> {

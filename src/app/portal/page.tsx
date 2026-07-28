@@ -2,6 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireCustomer } from "@/server/customer-context";
 import { orgHasAcceptedActiveTerms } from "@/server/terms";
+import { storeCreditBalance } from "@/server/store-credit";
 import { CUSTOMER_ROLE_LABELS } from "@/lib/customer-permissions";
 import { Card, StatCard, StatusBadge } from "@/components/ui";
 
@@ -29,6 +30,9 @@ export default async function PortalHome() {
           })
         : Promise.resolve(null),
     ]);
+  const creditBalance = ctx.can("credit:view")
+    ? await storeCreditBalance(ctx.tenant.id, ctx.organization.id)
+    : null;
 
   return (
     <div className="space-y-6">
@@ -86,7 +90,14 @@ export default async function PortalHome() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Locations" value={locationCount} />
+        {creditBalance && Number(creditBalance) > 0 ? (
+          <StatCard
+            label="Store credit"
+            value={`$${Number(creditBalance).toFixed(2)}`}
+          />
+        ) : (
+          <StatCard label="Locations" value={locationCount} />
+        )}
         <StatCard label="Users" value={memberCount} />
         <StatCard
           label="Shop"

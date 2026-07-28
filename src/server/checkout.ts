@@ -8,6 +8,7 @@ import { skuVisibilityWhere } from "@/server/catalog-eligibility";
 import { orgHasAcceptedActiveTerms } from "@/server/terms";
 import { getPaymentGateway } from "@/server/payments";
 import { recalculateTier } from "@/server/tier-qualification";
+import { lockedBalance, writeLedgerEntry } from "@/server/store-credit";
 
 // Checkout (codex §23, §66, §71). Flow:
 //   1. Revalidate everything server-side: org status, terms, addresses,
@@ -180,8 +181,14 @@ export async function placeOrder(
     }
   }
 
-  // TX1 — reserve inventory + create the pending order
+  // TX1 — reserve inventory + apply store credit + create the pending order
   const created = await prisma.$transaction(async (tx) => {
+    // Store credit auto-applies before the external payment method (§25).
+    // lockedBalance takes the org row lock, serializing concurrent checkouts
+    // for the same organization so credit cannot be double-spent.
+    const creditBalance = await lockedBalance(tx, tenantId, customerOrgId);
+    const creditApplied = Prisma.Decimal.min(creditBalance, total);
+
     const needIds = [...needs.keys()];
     if (needIds.length) {
       // Row locks serialize concurrent checkouts on the same SKUs (§66)
@@ -230,6 +237,7 @@ export async function placeOrder(
         shippingAddress: addressSnapshot(shippingAddress),
         billingAddress: addressSnapshot(billingAddress),
         subtotal,
+        creditApplied,
         total,
         freeShipping: pricing.freeShipping,
         items: {
@@ -262,12 +270,26 @@ export async function placeOrder(
       });
     }
 
+    if (creditApplied.gt(0)) {
+      await writeLedgerEntry(tx, {
+        tenantId,
+        customerOrgId,
+        amount: creditApplied.neg(),
+        type: "ORDER_APPLIED",
+        orderId: order.id,
+        actorUserId: userId,
+        note: `Applied to order #${counter.lastOrderNumber}`,
+        balanceBefore: creditBalance,
+      });
+    }
+
+    const chargeAmount = total.sub(creditApplied);
     const payment = await tx.payment.create({
       data: {
         tenantId,
         orderId: order.id,
         paymentMethodId: paymentMethod.id,
-        amount: total,
+        amount: chargeAmount,
       },
     });
 
@@ -292,21 +314,42 @@ export async function placeOrder(
       },
       tx,
     );
-    return { order, paymentId: payment.id };
+    return {
+      order,
+      paymentId: payment.id,
+      chargeAmount,
+      creditApplied,
+    };
   });
 
-  // Charge — outside the DB transaction
-  const charge = await getPaymentGateway().charge({
-    tenantId,
-    gatewayCustomerId: paymentMethod.gatewayCustomerId,
-    gatewayMethodId: paymentMethod.gatewayMethodId,
-    amount: total.toFixed(2),
-    orderRef: `order-${created.order.orderNumber}`,
-  });
+  // Charge — outside the DB transaction. Fully credit-covered orders skip the
+  // gateway entirely.
+  const charge = created.chargeAmount.lte(0)
+    ? ({ ok: true, transactionId: "store-credit" } as const)
+    : await getPaymentGateway().charge({
+        tenantId,
+        gatewayCustomerId: paymentMethod.gatewayCustomerId,
+        gatewayMethodId: paymentMethod.gatewayMethodId,
+        amount: created.chargeAmount.toFixed(2),
+        orderRef: `order-${created.order.orderNumber}`,
+      });
 
   if (!charge.ok) {
-    // TX2 (failure) — release the reservation, mark the order failed
+    // TX2 (failure) — release the reservation, reverse applied credit, mark
+    // the order failed
     await prisma.$transaction(async (tx) => {
+      if (created.creditApplied.gt(0)) {
+        const balance = await lockedBalance(tx, tenantId, customerOrgId);
+        await writeLedgerEntry(tx, {
+          tenantId,
+          customerOrgId,
+          amount: created.creditApplied,
+          type: "REVERSAL",
+          orderId: created.order.id,
+          note: `Payment failed for order #${created.order.orderNumber}`,
+          balanceBefore: balance,
+        });
+      }
       for (const [skuId, needed] of needs) {
         await tx.productSKU.update({
           where: { id: skuId },

@@ -5,13 +5,11 @@ Built per the FYF Gated Commerce Build Codex; the platform itself is
 tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
 deployment).
 
-**Status: Phase E (Commerce) complete** — Phases A–D plus the full commerce
-flow: carts with live repricing and saved carts, the address book, tokenized
-payment methods behind a gateway abstraction (Accept.Blue adapter + dev stub,
-zero PAN storage), checkout with final reprice/revalidation, orders with
-immutable price snapshots and per-tenant sequential numbers, concurrency-safe
-inventory reservation with bundle component deduction, PDF invoices, reorder,
-and spend-based automatic tier movement.
+**Status: Phase F (Fulfillment) complete** — Phases A–E plus fulfillment:
+split shipments with tracking and lot assignment (surfacing the fulfilled
+lot's COA on the customer order), cancellation requests, returns/RMA, gateway
+refunds, and the store-credit ledger that auto-applies at checkout before the
+payment method is charged.
 
 ## Stack
 
@@ -194,8 +192,27 @@ tests/                 # vitest suites
 - Customer order statuses: Received → Shipped → Delivered (§26); payment
   sub-states stay internal. Staff transitions live on `/admin/orders`.
 
+## Phase F notes
+
+- Store credit (`src/server/store-credit.ts`) is a ledger with `balanceAfter`,
+  written under a customer-organization row lock — concurrent checkouts cannot
+  double-spend (§25). Checkout applies credit before charging; fully-covered
+  orders skip the gateway; failed payments reverse the applied credit.
+- Shipments (`src/server/fulfillment.ts`): per-item quantities with over-ship
+  guards; order → SHIPPED when fully shipped, → DELIVERED when all shipments
+  deliver. Lot assignment validates family/variant scope and decrements lot
+  quantity; the customer's order shows the fulfilled lot's COA and says
+  "not available" honestly when the lot has none (§18.1).
+- Cancellations (§57) never auto-refund: staff decline or complete with a
+  refund or store credit; completing restocks unshipped inventory (bundles
+  restock components).
+- Returns (§56): approve assigns a sequential RMA number; completing refunds
+  the snapshot value via `gateway.refund()` or grants store credit, with
+  optional restock. Refunds can never exceed the captured amount.
+
 ## Next phases
 
-Phase F: fulfillment — shipments + split shipments, lot assignment,
-cancellation requests, returns/RMA, refunds, store credit ledger. Then growth
-(G), automation/API (H), reporting polish (I).
+Phase G: growth — loyalty ledger + accelerators + redemption, complementary
+recommendations, quotes/preloaded carts, sales-rep orders + attribution,
+customer health metrics, tax exemption. Then automation/API (H), reporting
+polish (I).

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireCustomer } from "@/server/customer-context";
 import { loadCartView } from "@/server/cart";
 import { orgHasAcceptedActiveTerms } from "@/server/terms";
+import { storeCreditBalance } from "@/server/store-credit";
 import {
   Card,
   ErrorNotice,
@@ -46,8 +47,16 @@ export default async function CheckoutPage({
       }),
       orgHasAcceptedActiveTerms(ctx.tenant.id, ctx.organization.id),
     ]);
+  const creditBalance = await storeCreditBalance(
+    ctx.tenant.id,
+    ctx.organization.id,
+  );
 
   if (cart.items.length === 0 || !pricing) redirect("/portal/cart");
+  const creditToApply = Math.min(
+    Number(creditBalance),
+    Number(pricing.subtotal),
+  );
   const poMode = settings?.poNumberMode ?? "OPTIONAL";
   const defaultShipping =
     addresses.find((a) => a.isDefaultShipping) ?? addresses[0];
@@ -91,13 +100,22 @@ export default async function CheckoutPage({
             ))}
           </tbody>
         </table>
-        <div className="mt-3 text-right text-lg font-semibold">
-          Total: ${pricing.subtotal}
-          {pricing.freeShipping ? (
-            <span className="ml-2 text-sm font-normal text-emerald-700">
-              + free shipping
-            </span>
+        <div className="mt-3 space-y-1 text-right">
+          {creditToApply > 0 ? (
+            <div className="text-sm text-emerald-700">
+              Store credit auto-applied: −${creditToApply.toFixed(2)}
+            </div>
           ) : null}
+          <div className="text-lg font-semibold">
+            {creditToApply > 0
+              ? `To charge: $${(Number(pricing.subtotal) - creditToApply).toFixed(2)}`
+              : `Total: $${pricing.subtotal}`}
+            {pricing.freeShipping ? (
+              <span className="ml-2 text-sm font-normal text-emerald-700">
+                + free shipping
+              </span>
+            ) : null}
+          </div>
         </div>
       </Card>
 

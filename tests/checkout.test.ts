@@ -247,6 +247,10 @@ describe("checkout", () => {
       where: { id: widgetId },
     });
     expect(widget.quantityOnHand).toBe(0);
+    // The losing checkout keeps its cart — clear the sold-out widget so later
+    // tests aren't blocked by it.
+    await setCartItem(tenantId, orgId, userId, widgetId, 0);
+    await setCartItem(tenantId, orgId, rival.id, widgetId, 0);
   });
 
   it("bundles deduct component inventory (§16)", async () => {

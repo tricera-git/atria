@@ -45,6 +45,23 @@ export async function getOrderForOrg(
       items: true,
       payments: { include: { paymentMethod: true } },
       statusHistory: { orderBy: { createdAt: "asc" } },
+      shipments: {
+        orderBy: { shippedAt: "asc" },
+        include: {
+          items: {
+            include: {
+              orderItem: true,
+              lot: { include: { documents: { where: { isCoa: true } } } },
+            },
+          },
+        },
+      },
+      cancellationRequests: { orderBy: { createdAt: "desc" } },
+      returns: {
+        orderBy: { createdAt: "desc" },
+        include: { items: { include: { orderItem: true } } },
+      },
+      refunds: { where: { status: "COMPLETED" } },
     },
   });
 }
