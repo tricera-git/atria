@@ -109,6 +109,12 @@ model Tenant {
   productDocuments      ProductDocument[]
   lots                  Lot[]
   catalogSettings       TenantCatalogSettings?
+  tiers                 Tier[]
+  tierPrices            TierPrice[]
+  priceOverrides        CustomerPriceOverride[]
+  quantityRules         QuantityRule[]
+  promotions            Promotion[]
+  scheduledPriceChanges ScheduledPriceChange[]
 
   @@map("tenants")
 }
@@ -242,17 +248,23 @@ model CustomerOrganization {
   // application data (codex §10).
   onboardingComplete Boolean           @default(false)
   assignedSalesRepId String?
+  // Tier assignment (§21): manual override preserves the assigned tier while
+  // qualification metrics keep calculating in the background.
+  tierId             String?
+  tierMode           TierMode          @default(AUTOMATIC)
   applicationId      String?           @unique
   approvedAt         DateTime?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tier                Tier?                 @relation(fields: [tierId], references: [id], onDelete: SetNull)
   locations           CustomerLocation[]
   memberships         CustomerMembership[]
   termsAcceptances    TermsAcceptance[]
   invitations         Invitation[]
   productRestrictions ProductRestriction[]
+  priceOverrides      CustomerPriceOverride[]
 
   @@index([tenantId, status])
   @@map("customer_organizations")
@@ -504,6 +516,8 @@ model ProductFamily {
   synonyms       ProductSynonym[]
   restrictions   ProductRestriction[]
   documents      ProductDocument[]
+  quantityRuleFamilies QuantityRuleFamily[]
+  promotionFamilies    PromotionFamily[]
 
   @@unique([tenantId, slug])
   @@index([tenantId, status])
@@ -538,6 +552,11 @@ model ProductSKU {
   lots         Lot[]
   restrictions ProductRestriction[]
   documents    ProductDocument[]
+  tierPrices       TierPrice[]
+  priceOverrides   CustomerPriceOverride[]
+  quantityRuleSkus QuantityRuleSku[]
+  promotionSkus    PromotionSku[]
+  scheduledChanges ScheduledPriceChange[]
 
   @@unique([tenantId, skuCode])
   @@index([tenantId, status])
@@ -712,6 +731,240 @@ model TenantCatalogSettings {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@map("tenant_catalog_settings")
+}
+
+// ─── Pricing (Phase D) ───────────────────────────────────────────────────────
+// The pricing pipeline (codex §20, authoritative):
+//   Stage 1 base sell price: negotiated → tier → standard (first match wins)
+//   Stage 2 quantity rules (counting scope explicit per rule)
+//   Stage 3 promotions (eligibility + stacking configurable per rule)
+// Tier configuration is tenant-owned; never hardcode a tier count (§21).
+
+enum SpendBasis {
+  LIFETIME
+  TRAILING_MONTHS
+}
+
+model Tier {
+  id             String     @id @default(cuid())
+  tenantId       String
+  name           String
+  // Higher rank = better tier; used for ordering and qualification pick
+  rank           Int        @default(0)
+  minSpend       Decimal?   @db.Decimal(12, 2)
+  spendBasis     SpendBasis @default(LIFETIME)
+  trailingMonths Int?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  tenant        Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  prices        TierPrice[]
+  organizations CustomerOrganization[]
+
+  @@unique([tenantId, name])
+  @@map("tiers")
+}
+
+enum TierMode {
+  AUTOMATIC
+  MANUAL_OVERRIDE
+}
+
+model TierPrice {
+  id       String  @id @default(cuid())
+  tenantId String
+  tierId   String
+  skuId    String
+  price    Decimal @db.Decimal(12, 2)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tier   Tier       @relation(fields: [tierId], references: [id], onDelete: Cascade)
+  sku    ProductSKU @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([tierId, skuId])
+  @@index([skuId])
+  @@map("tier_prices")
+}
+
+// Negotiated pricing is the customer's normal base price, not a coupon (§20.1).
+model CustomerPriceOverride {
+  id            String  @id @default(cuid())
+  tenantId      String
+  customerOrgId String
+  skuId         String
+  price         Decimal @db.Decimal(12, 2)
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+  sku          ProductSKU           @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([customerOrgId, skuId])
+  @@index([skuId])
+  @@map("customer_price_overrides")
+}
+
+// Quantity rules (§20.2). Counting scope is explicit:
+//   SAME_SKU — only identical-SKU quantity counts (per listed SKU)
+//   SELECTED_SKUS — combined quantity across the listed SKUs
+//   FAMILY — combined quantity within each listed family, evaluated per family
+//   SELECTED_FAMILIES — combined quantity across all listed families
+enum QuantityScope {
+  SAME_SKU
+  SELECTED_SKUS
+  FAMILY
+  SELECTED_FAMILIES
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+model QuantityRule {
+  id              String        @id @default(cuid())
+  tenantId        String
+  name            String
+  scope           QuantityScope
+  threshold       Int
+  discountType    DiscountType
+  discountValue   Decimal       @db.Decimal(12, 2)
+  stackable       Boolean       @default(true)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  isActive        Boolean       @default(true)
+  // Empty = all tiers eligible
+  eligibleTierIds String[]
+  excludedOrgIds  String[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  tenant   Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  skus     QuantityRuleSku[]
+  families QuantityRuleFamily[]
+
+  @@index([tenantId, isActive])
+  @@map("quantity_rules")
+}
+
+model QuantityRuleSku {
+  id     String @id @default(cuid())
+  ruleId String
+  skuId  String
+
+  rule QuantityRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  sku  ProductSKU   @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, skuId])
+  @@map("quantity_rule_skus")
+}
+
+model QuantityRuleFamily {
+  id       String @id @default(cuid())
+  ruleId   String
+  familyId String
+
+  rule   QuantityRule  @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  family ProductFamily @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, familyId])
+  @@map("quantity_rule_families")
+}
+
+// Promotions (§20.3): independent rules layered on top of base + quantity
+// pricing. Empty scope lists mean "all products"; empty eligibility lists mean
+// "all tiers/customers".
+enum PromoBenefit {
+  PERCENT
+  FIXED
+  FREE_SHIPPING
+}
+
+model Promotion {
+  id              String       @id @default(cuid())
+  tenantId        String
+  name            String
+  benefit         PromoBenefit
+  value           Decimal?     @db.Decimal(12, 2)
+  minQuantity     Int?
+  minSubtotal     Decimal?     @db.Decimal(12, 2)
+  stackable       Boolean      @default(true)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  isActive        Boolean      @default(true)
+  eligibleTierIds String[]
+  excludedTierIds String[]
+  eligibleOrgIds  String[]
+  excludedOrgIds  String[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  skus     PromotionSku[]
+  families PromotionFamily[]
+
+  @@index([tenantId, isActive])
+  @@map("promotions")
+}
+
+model PromotionSku {
+  id          String @id @default(cuid())
+  promotionId String
+  skuId       String
+
+  promotion Promotion  @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  sku       ProductSKU @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([promotionId, skuId])
+  @@map("promotion_skus")
+}
+
+model PromotionFamily {
+  id          String @id @default(cuid())
+  promotionId String
+  familyId    String
+
+  promotion Promotion     @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  family    ProductFamily @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@unique([promotionId, familyId])
+  @@map("promotion_families")
+}
+
+// Scheduled + bulk price changes (§20.6): "Increase Gold tier pricing by 3%
+// effective January 1." Applied by applyDueScheduledPriceChanges() — invoked
+// from the admin pricing screens now, by a background worker in Phase H.
+enum ScheduleScope {
+  STANDARD_SKU
+  TIER_BULK
+}
+
+enum AdjustKind {
+  SET
+  PERCENT
+}
+
+model ScheduledPriceChange {
+  id          String        @id @default(cuid())
+  tenantId    String
+  scope       ScheduleScope
+  skuId       String?
+  tierId      String?
+  adjust      AdjustKind
+  value       Decimal       @db.Decimal(12, 2)
+  effectiveAt DateTime
+  appliedAt   DateTime?
+  note        String?
+  createdById String
+  createdAt   DateTime      @default(now())
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sku    ProductSKU? @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, appliedAt, effectiveAt])
+  @@map("scheduled_price_changes")
 }
 
 // ─── Audit log ───────────────────────────────────────────────────────────────

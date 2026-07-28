@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCustomerContext } from "@/server/customer-context";
 import { searchCatalog } from "@/server/search";
+import { unitPricesForCustomer } from "@/server/pricing";
 
 // Typeahead search for the customer storefront. Auth + active-organization
 // scope are re-validated here — results never leak across tenants or to
-// restricted customers (codex §19).
+// restricted customers (codex §19), and prices are repriced per customer so
+// no one sees another tier's price (§69).
 export async function GET(request: NextRequest) {
   const ctx = await getCustomerContext();
   if (!ctx) {
@@ -17,6 +19,11 @@ export async function GET(request: NextRequest) {
     query,
     limit: 10,
   });
+  const prices = await unitPricesForCustomer(
+    ctx.tenant.id,
+    ctx.organization.id,
+    results.map((result) => result.skuId),
+  );
   return NextResponse.json({
     results: results.map((result) => ({
       skuId: result.skuId,
@@ -24,7 +31,8 @@ export async function GET(request: NextRequest) {
       variantLabel: result.variantLabel,
       familyName: result.familyName,
       familySlug: result.familySlug,
-      basePrice: result.basePrice,
+      basePrice:
+        prices.get(result.skuId)?.finalUnitPrice ?? result.basePrice,
       status: result.status,
       isBundle: result.isBundle,
     })),

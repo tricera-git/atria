@@ -515,6 +515,149 @@ async function main() {
     }
   }
 
+  // ─── Phase D: pricing (codex §20-21, §77) ─────────────────────────────────
+  const tierSeed = [
+    { name: "Silver", rank: 1, minSpend: "25000" },
+    { name: "Gold", rank: 2, minSpend: "100000" },
+    { name: "Platinum", rank: 3, minSpend: "250000" },
+  ];
+  const tierIds: Record<string, string> = {};
+  for (const tierInput of tierSeed) {
+    const tier = await prisma.tier.upsert({
+      where: { tenantId_name: { tenantId: tenant.id, name: tierInput.name } },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        name: tierInput.name,
+        rank: tierInput.rank,
+        minSpend: tierInput.minSpend,
+        spendBasis: "LIFETIME",
+      },
+    });
+    tierIds[tierInput.name] = tier.id;
+  }
+
+  // Tier prices for BPC-157 10mg (standard $80): Silver 76, Gold 72, Platinum 68
+  const tierPriceSeed: { tier: string; sku: string; price: string }[] = [
+    { tier: "Silver", sku: "BPC157-10MG", price: "76.00" },
+    { tier: "Gold", sku: "BPC157-10MG", price: "72.00" },
+    { tier: "Platinum", sku: "BPC157-10MG", price: "68.00" },
+    { tier: "Gold", sku: "TB500-10MG", price: "99.00" },
+  ];
+  for (const entry of tierPriceSeed) {
+    const sku = await prisma.productSKU.findUnique({
+      where: { tenantId_skuCode: { tenantId: tenant.id, skuCode: entry.sku } },
+    });
+    if (!sku) continue;
+    await prisma.tierPrice.upsert({
+      where: { tierId_skuId: { tierId: tierIds[entry.tier], skuId: sku.id } },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        tierId: tierIds[entry.tier],
+        skuId: sku.id,
+        price: entry.price,
+      },
+    });
+  }
+
+  // Tier assignments: Pure Aesthetics → Gold (manual override), Revive → Silver
+  await prisma.customerOrganization.update({
+    where: { id: pureAesthetics.id },
+    data: { tierId: tierIds["Gold"], tierMode: "MANUAL_OVERRIDE" },
+  });
+  if (revive) {
+    await prisma.customerOrganization.update({
+      where: { id: revive.id },
+      data: { tierId: tierIds["Silver"], tierMode: "AUTOMATIC" },
+    });
+  }
+
+  // Negotiated price (§20.1): Pure Aesthetics pays $68 for BPC-157 10mg
+  const bpc10 = await prisma.productSKU.findUnique({
+    where: {
+      tenantId_skuCode: { tenantId: tenant.id, skuCode: "BPC157-10MG" },
+    },
+  });
+  if (bpc10) {
+    await prisma.customerPriceOverride.upsert({
+      where: {
+        customerOrgId_skuId: {
+          customerOrgId: pureAesthetics.id,
+          skuId: bpc10.id,
+        },
+      },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        customerOrgId: pureAesthetics.id,
+        skuId: bpc10.id,
+        price: "68.00",
+        note: "2026 negotiated rate",
+      },
+    });
+  }
+
+  // Quantity rules (§20.2): same-SKU bulk + family volume
+  const existingSkuRule = await prisma.quantityRule.findFirst({
+    where: { tenantId: tenant.id, name: "BPC-157 10mg bulk (5+)" },
+  });
+  if (!existingSkuRule && bpc10) {
+    await prisma.quantityRule.create({
+      data: {
+        tenantId: tenant.id,
+        name: "BPC-157 10mg bulk (5+)",
+        scope: "SAME_SKU",
+        threshold: 5,
+        discountType: "PERCENT",
+        discountValue: "10.00",
+        skus: { create: [{ skuId: bpc10.id }] },
+      },
+    });
+  }
+  const tbFamily = await prisma.productFamily.findUnique({
+    where: { tenantId_slug: { tenantId: tenant.id, slug: "tb-500" } },
+  });
+  const existingFamilyRule = await prisma.quantityRule.findFirst({
+    where: { tenantId: tenant.id, name: "TB-500 family volume (3+)" },
+  });
+  if (!existingFamilyRule && tbFamily) {
+    await prisma.quantityRule.create({
+      data: {
+        tenantId: tenant.id,
+        name: "TB-500 family volume (3+)",
+        scope: "FAMILY",
+        threshold: 3,
+        discountType: "PERCENT",
+        discountValue: "10.00",
+        families: { create: [{ familyId: tbFamily.id }] },
+      },
+    });
+  }
+
+  // Promotion (§20.3 example): 10% off BPC-157, Silver+Gold only, excludes
+  // Pure Aesthetics (protects their negotiated pricing), not stackable
+  const bpcFamily = await prisma.productFamily.findUnique({
+    where: { tenantId_slug: { tenantId: tenant.id, slug: "bpc-157" } },
+  });
+  const existingPromo = await prisma.promotion.findFirst({
+    where: { tenantId: tenant.id, name: "10% off BPC-157" },
+  });
+  if (!existingPromo && bpcFamily) {
+    await prisma.promotion.create({
+      data: {
+        tenantId: tenant.id,
+        name: "10% off BPC-157",
+        benefit: "PERCENT",
+        value: "10.00",
+        stackable: false,
+        eligibleTierIds: [tierIds["Silver"], tierIds["Gold"]],
+        excludedOrgIds: [pureAesthetics.id],
+        families: { create: [{ familyId: bpcFamily.id }] },
+      },
+    });
+  }
+
   await prisma.auditLog.create({
     data: {
       actorType: "SYSTEM",

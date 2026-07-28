@@ -5,6 +5,7 @@ import {
   availabilityLabel,
   visibleFamilyDetail,
 } from "@/server/catalog-eligibility";
+import { unitPricesForCustomer } from "@/server/pricing";
 import { Card, tableClass, tdClass, thClass } from "@/components/ui";
 
 export default async function FamilyPage({
@@ -21,6 +22,13 @@ export default async function FamilyPage({
   );
   if (!detail) notFound();
   const { family, skus } = detail;
+  // Customer-specific pricing (§69): negotiated → tier → standard, plus any
+  // auto-applied promotions at quantity 1.
+  const prices = await unitPricesForCustomer(
+    ctx.tenant.id,
+    ctx.organization.id,
+    skus.map((sku) => sku.id),
+  );
 
   return (
     <div className="space-y-6">
@@ -67,28 +75,58 @@ export default async function FamilyPage({
             </tr>
           </thead>
           <tbody>
-            {skus.map((sku) => (
-              <tr key={sku.id}>
-                <td className={`${tdClass} font-medium`}>
-                  {sku.variantLabel ?? sku.name}
-                </td>
-                <td className={tdClass}>{sku.strength ?? "—"}</td>
-                <td className={tdClass}>{sku.vialSize ?? "—"}</td>
-                <td className={tdClass}>
-                  ${Number(sku.basePrice).toFixed(2)}
-                </td>
-                <td className={tdClass}>
-                  {availabilityLabel(
-                    sku.status,
-                    sku.quantityOnHand,
-                    sku.trackInventory,
-                  )}
-                </td>
-                <td className={tdClass}>
-                  {sku.minQuantity > 1 ? sku.minQuantity : "—"}
-                </td>
-              </tr>
-            ))}
+            {skus.map((sku) => {
+              const priced = prices.get(sku.id);
+              const yourPrice = priced
+                ? Number(priced.finalUnitPrice)
+                : Number(sku.basePrice);
+              const standard = Number(sku.basePrice);
+              const noteParts = priced
+                ? [
+                    priced.baseSource === "NEGOTIATED"
+                      ? "your negotiated price"
+                      : priced.baseSource === "TIER"
+                        ? "your tier price"
+                        : null,
+                    ...priced.promotions.map((promo) => promo.name),
+                  ].filter(Boolean)
+                : [];
+              const discountNote = noteParts.length
+                ? noteParts.join(" · ")
+                : null;
+              return (
+                <tr key={sku.id}>
+                  <td className={`${tdClass} font-medium`}>
+                    {sku.variantLabel ?? sku.name}
+                  </td>
+                  <td className={tdClass}>{sku.strength ?? "—"}</td>
+                  <td className={tdClass}>{sku.vialSize ?? "—"}</td>
+                  <td className={tdClass}>
+                    <span className="font-medium">${yourPrice.toFixed(2)}</span>
+                    {yourPrice < standard ? (
+                      <span className="ml-2 text-xs text-slate-400 line-through">
+                        ${standard.toFixed(2)}
+                      </span>
+                    ) : null}
+                    {discountNote ? (
+                      <div className="text-xs text-emerald-700">
+                        {discountNote}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className={tdClass}>
+                    {availabilityLabel(
+                      sku.status,
+                      sku.quantityOnHand,
+                      sku.trackInventory,
+                    )}
+                  </td>
+                  <td className={tdClass}>
+                    {sku.minQuantity > 1 ? sku.minQuantity : "—"}
+                  </td>
+                </tr>
+              );
+            })}
             {skus.length === 0 ? (
               <tr>
                 <td colSpan={6} className={`${tdClass} text-slate-500`}>

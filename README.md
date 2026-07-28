@@ -5,11 +5,12 @@ Built per the FYF Gated Commerce Build Codex; the platform itself is
 tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
 deployment).
 
-**Status: Phase C (Catalog) complete** — Phases A (foundation) and B (customer
-onboarding) plus the full catalog: product families & variant SKUs, bundles,
-tags/synonyms/ingredients, customer-level restrictions, weighted typo-tolerant
-typeahead search, product documents, and the lot/COA model, with the gated
-storefront in the customer portal and full admin catalog management.
+**Status: Phase D (Pricing) complete** — Phases A–C plus the full pricing
+architecture: customer tiers, tier prices, negotiated customer pricing,
+quantity rules (all four counting scopes), the promotions engine with
+configurable stacking, scheduled & bulk price changes, and price auditing —
+resolved through a pure, testable multi-stage pipeline. Storefront and search
+always show the active customer's own price.
 
 ## Stack
 
@@ -154,8 +155,28 @@ tests/                 # vitest suites
 - `quantityOnHand` on SKUs is display-only cached availability; the full
   native/external inventory engine is Phase E.
 
+## Phase D notes
+
+- Pipeline (`src/server/pricing.ts`, §20): `computePricing()` is pure —
+  `loadPricingContext()` does all I/O. Stage 1 negotiated → tier → standard;
+  Stage 2 quantity rules (SAME_SKU / SELECTED_SKUS / FAMILY /
+  SELECTED_FAMILIES; best single rule per line); Stage 3 promotions —
+  stackables apply cumulatively after the quantity discount, each
+  non-stackable is evaluated alone on the Stage-1 base and the cheapest final
+  unit price wins. Free-shipping benefits are tracked separately.
+- Output is snapshot-ready per §20.5 (standard/tier/negotiated, base source,
+  rule + promo ids and amounts, final unit price) — order lines persist it in
+  Phase E, and checkout always reprices.
+- Scheduled/bulk changes apply lazily when pricing screens load (plus an
+  "Apply due now" button); a background worker takes over in Phase H.
+- Tier qualification is spend-based config on the tier; automatic movement
+  activates in Phase E when orders provide spend. Manual override mode
+  preserves assignments meanwhile (§21.1).
+- All price mutations audit as `price.changed` with scope metadata (§20.7).
+
 ## Next phases
 
-Phase D: pricing — tiers, negotiated customer pricing, quantity rules,
-promotions, scheduled/bulk price changes, price audit. Then commerce (E),
-fulfillment (F), growth (G), automation/API (H), reporting polish (I).
+Phase E: commerce — cart, saved carts, address book, Accept.Blue vault,
+checkout with final reprice, order creation + price snapshots, inventory
+reservation, PDF invoice, reorder. Then fulfillment (F), growth (G),
+automation/API (H), reporting polish (I).

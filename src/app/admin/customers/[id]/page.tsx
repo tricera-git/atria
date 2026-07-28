@@ -19,6 +19,7 @@ import {
   inviteUserToOrgAction,
   setCustomerStatusAction,
 } from "../actions";
+import { assignTierAction } from "../../pricing/actions";
 
 export default async function CustomerDetailPage({
   params,
@@ -35,6 +36,7 @@ export default async function CustomerDetailPage({
   const org = await prisma.customerOrganization.findFirst({
     where: { id, tenantId: ctx.tenant.id },
     include: {
+      tier: true,
       locations: { orderBy: { createdAt: "asc" } },
       memberships: {
         include: { user: true },
@@ -46,7 +48,14 @@ export default async function CustomerDetailPage({
     },
   });
   if (!org) notFound();
-  const termsAccepted = await orgHasAcceptedActiveTerms(ctx.tenant.id, org.id);
+  const [termsAccepted, tiers] = await Promise.all([
+    orgHasAcceptedActiveTerms(ctx.tenant.id, org.id),
+    prisma.tier.findMany({
+      where: { tenantId: ctx.tenant.id },
+      orderBy: { rank: "asc" },
+    }),
+  ]);
+  const canControlPricing = ctx.can("pricing:control");
 
   return (
     <div className="space-y-6">
@@ -94,6 +103,12 @@ export default async function CustomerDetailPage({
               ["Approved", org.approvedAt?.toISOString().slice(0, 10)],
               ["Onboarding", org.onboardingComplete ? "complete" : "incomplete"],
               ["Terms", termsAccepted ? "accepted" : "not accepted"],
+              [
+                "Tier",
+                org.tier
+                  ? `${org.tier.name}${org.tierMode === "MANUAL_OVERRIDE" ? " (manual override)" : ""}`
+                  : "None",
+              ],
             ].map(([label, value]) => (
               <div key={label as string}>
                 <dt className="text-xs uppercase tracking-wide text-slate-500">
@@ -112,6 +127,35 @@ export default async function CustomerDetailPage({
                 View original application
               </Link>
             </p>
+          ) : null}
+          {canControlPricing && tiers.length ? (
+            <form
+              action={assignTierAction}
+              className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"
+            >
+              <input type="hidden" name="customerOrgId" value={org.id} />
+              <select
+                name="tierId"
+                defaultValue={org.tierId ?? ""}
+                className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+              >
+                <option value="">No tier</option>
+                {tiers.map((tier) => (
+                  <option key={tier.id} value={tier.id}>
+                    {tier.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                name="tierMode"
+                defaultValue={org.tierMode}
+                className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+              >
+                <option value="AUTOMATIC">Automatic</option>
+                <option value="MANUAL_OVERRIDE">Manual override</option>
+              </select>
+              <button className={secondaryButtonClass}>Set tier</button>
+            </form>
           ) : null}
         </Card>
 

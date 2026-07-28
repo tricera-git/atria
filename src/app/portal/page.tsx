@@ -7,7 +7,7 @@ import { Card, StatCard, StatusBadge } from "@/components/ui";
 
 export default async function PortalHome() {
   const ctx = await requireCustomer();
-  const [locationCount, memberCount, termsAccepted, openApplication] =
+  const [locationCount, memberCount, termsAccepted, openApplication, tier] =
     await Promise.all([
       prisma.customerLocation.count({
         where: { customerOrgId: ctx.organization.id, isActive: true },
@@ -23,6 +23,11 @@ export default async function PortalHome() {
           status: { in: ["SUBMITTED", "UNDER_REVIEW", "INFO_REQUESTED"] },
         },
       }),
+      ctx.organization.tierId
+        ? prisma.tier.findUnique({
+            where: { id: ctx.organization.tierId },
+          })
+        : Promise.resolve(null),
     ]);
 
   return (
@@ -33,6 +38,11 @@ export default async function PortalHome() {
         <span className="text-sm text-slate-500">
           You are {CUSTOMER_ROLE_LABELS[ctx.membership.role]}
         </span>
+        {tier ? (
+          <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-medium text-white">
+            {tier.name} tier
+          </span>
+        ) : null}
       </div>
 
       {!ctx.organization.onboardingComplete ? (
