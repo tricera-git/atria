@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { validateSubmission } from "@/lib/application-fields";
 import { audit } from "@/server/audit";
 import { sendMail } from "@/server/mail";
+import { emitEvent } from "@/server/events";
 import { Prisma } from "@/generated/prisma/client";
 import type {
   Application,
@@ -92,6 +93,11 @@ export async function submitApplication(
     subject: "Application received",
     text: `We received your application for ${displayName}. We'll email you when it has been reviewed. You can sign in any time with an email sign-in link to check status or respond to questions.`,
     tenantId,
+  });
+  await emitEvent(tenantId, "application.submitted", {
+    applicationId: application.id,
+    displayName,
+    email: normalizedEmail,
   });
   return application;
 }
@@ -214,6 +220,18 @@ export async function approveApplication(
     text: "Your account has been approved. Sign in with your email using a sign-in link to get started.",
     tenantId,
   });
+  await emitEvent(tenantId, "customer.created", {
+    customerOrgId: result.orgId,
+    source: "application",
+  });
+  await emitEvent(tenantId, "customer.approved", {
+    customerOrgId: result.orgId,
+    applicationId,
+  });
+  await emitEvent(tenantId, "application.approved", {
+    applicationId,
+    customerOrgId: result.orgId,
+  });
   return { orgId: result.orgId };
 }
 
@@ -253,6 +271,7 @@ export async function declineApplication(
     text: "We're sorry — your application was not approved at this time.",
     tenantId,
   });
+  await emitEvent(tenantId, "application.declined", { applicationId });
 }
 
 // Staff asks for more information; applicant is emailed and can respond after

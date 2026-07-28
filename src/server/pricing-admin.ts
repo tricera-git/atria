@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/server/audit";
+import { emitEvent } from "@/server/events";
 import { Prisma } from "@/generated/prisma/client";
 import type {
   AdjustKind,
@@ -104,6 +105,14 @@ export async function assignCustomerTier(
       tx,
     );
   });
+  const newTier = input.tierId
+    ? await prisma.tier.findFirst({ where: { id: input.tierId, tenantId } })
+    : null;
+  await emitEvent(tenantId, "customer.tier_changed", {
+    customerOrgId,
+    toTier: newTier?.name ?? null,
+    source: "manual_assignment",
+  });
 }
 
 // ─── Tier & negotiated prices (§20.1) ────────────────────────────────────────
@@ -113,7 +122,7 @@ export async function setTierPrice(
   tierId: string,
   skuId: string,
   price: string | null,
-  actorUserId: string,
+  actorUserId: string | null,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const tier = await tx.tier.findFirst({ where: { id: tierId, tenantId } });

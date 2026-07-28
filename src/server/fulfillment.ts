@@ -7,6 +7,7 @@ import {
   grantStoreCredit,
 } from "@/server/store-credit";
 import { reverseEarnForRefund } from "@/server/loyalty";
+import { emitEvent } from "@/server/events";
 import type { ReturnResolution } from "@/generated/prisma/client";
 
 // Fulfillment (codex §45, §55–57): split shipments with lot assignment,
@@ -159,6 +160,13 @@ export async function createShipment(input: {
       text: `A shipment for your order #${orderNumber} is on the way.${input.trackingNumber ? ` Tracking: ${input.carrier ?? ""} ${input.trackingNumber}` : ""}`,
       tenantId: input.tenantId,
     });
+    await emitEvent(input.tenantId, "order.shipped", {
+      customerOrgId: order.customerOrgId,
+      orderId: order.id,
+      orderNumber,
+      trackingNumber: input.trackingNumber ?? null,
+      carrier: input.carrier ?? null,
+    });
   }
 }
 
@@ -167,13 +175,13 @@ export async function markShipmentDelivered(
   shipmentId: string,
   actorUserId: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  const delivered = await prisma.$transaction(async (tx) => {
     const shipment = await tx.shipment.findFirst({
       where: { id: shipmentId, tenantId },
       include: { order: { include: { items: true, shipments: true } } },
     });
     if (!shipment) throw new Error("Shipment not found.");
-    if (shipment.status === "DELIVERED") return;
+    if (shipment.status === "DELIVERED") return null;
     await tx.shipment.update({
       where: { id: shipment.id },
       data: { status: "DELIVERED", deliveredAt: new Date() },
@@ -186,7 +194,9 @@ export async function markShipmentDelivered(
     const fullyShipped = shipment.order.items.every(
       (orderItem) => (shipped.get(orderItem.id) ?? 0) >= orderItem.quantity,
     );
-    if (allDelivered && fullyShipped && shipment.order.status === "SHIPPED") {
+    const orderDelivered =
+      allDelivered && fullyShipped && shipment.order.status === "SHIPPED";
+    if (orderDelivered) {
       await tx.order.update({
         where: { id: shipment.orderId },
         data: {
@@ -207,7 +217,17 @@ export async function markShipmentDelivered(
       },
       tx,
     );
+    return orderDelivered
+      ? {
+          orderId: shipment.orderId,
+          orderNumber: shipment.order.orderNumber,
+          customerOrgId: shipment.order.customerOrgId,
+        }
+      : null;
   });
+  if (delivered) {
+    await emitEvent(tenantId, "order.delivered", delivered);
+  }
 }
 
 // ─── Refunds (§54) ───────────────────────────────────────────────────────────
@@ -305,6 +325,13 @@ export async function issueRefund(input: {
       subject: `Refund issued for order #${order.orderNumber}`,
       text: `A refund of $${amount.toFixed(2)} has been issued for order #${order.orderNumber}.`,
       tenantId: input.tenantId,
+    });
+    await emitEvent(input.tenantId, "order.refunded", {
+      customerOrgId: order.customerOrgId,
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      amount: Number(amount),
+      reason: input.reason || null,
     });
   }
 }

@@ -9,6 +9,7 @@ import { orgHasAcceptedActiveTerms } from "@/server/terms";
 import { getPaymentGateway } from "@/server/payments";
 import { recalculateTier } from "@/server/tier-qualification";
 import { lockedBalance, writeLedgerEntry } from "@/server/store-credit";
+import { emitEvent } from "@/server/events";
 import {
   activeAccelerators,
   computeEarnPoints,
@@ -148,7 +149,7 @@ export async function placeOrder(
       ...skuVisibilityWhere(tenantId, customerOrgId),
       id: { in: cart.items.map((item) => item.skuId) },
     },
-    include: { components: true },
+    include: { components: true, family: true },
   });
   const skuById = new Map(visibleSkus.map((sku) => [sku.id, sku]));
   const outOfStockOk = settings?.outOfStockPurchasable ?? false;
@@ -448,6 +449,13 @@ export async function placeOrder(
         tx,
       );
     });
+    await emitEvent(tenantId, "payment.failed", {
+      customerOrgId,
+      orderId: created.order.id,
+      orderNumber: created.order.orderNumber,
+      total: Number(created.total),
+      reason: charge.error,
+    });
     throw new CheckoutError(
       "Your payment could not be completed. Please try another payment method.",
     );
@@ -457,6 +465,17 @@ export async function placeOrder(
   const accelerators = loyaltyConfig.enabled
     ? await activeAccelerators(tenantId)
     : [];
+  const earnedPoints = loyaltyConfig.enabled
+    ? computeEarnPoints({
+        lines: pricing.lines.map((line) => ({
+          ...line,
+          familyId: skuById.get(line.skuId)?.familyId ?? null,
+        })),
+        pointsPerDollar: loyaltyConfig.pointsPerDollar,
+        loyaltyDiscount: created.order.loyaltyDiscount,
+        accelerators,
+      })
+    : new Prisma.Decimal(0);
   await prisma.$transaction(async (tx) => {
     await tx.payment.update({
       where: { id: created.paymentId },
@@ -470,21 +489,12 @@ export async function placeOrder(
       },
     });
     if (loyaltyConfig.enabled) {
-      const earnPoints = computeEarnPoints({
-        lines: pricing.lines.map((line) => ({
-          ...line,
-          familyId: skuById.get(line.skuId)?.familyId ?? null,
-        })),
-        pointsPerDollar: loyaltyConfig.pointsPerDollar,
-        loyaltyDiscount: created.order.loyaltyDiscount,
-        accelerators,
-      });
       await recordEarn(tx, {
         tenantId,
         customerOrgId,
         orderId: created.order.id,
         orderNumber: created.order.orderNumber,
-        points: earnPoints,
+        points: earnedPoints,
       });
     }
     await audit(
@@ -518,6 +528,37 @@ export async function placeOrder(
     await recalculateTier(tenantId, customerOrgId);
   } catch (error) {
     console.error("[tier] recalculation failed", error);
+  }
+
+  const eventData = {
+    customerOrgId,
+    orderId: created.order.id,
+    orderNumber: created.order.orderNumber,
+    total: Number(created.total),
+    skuCodes: [...skuById.values()].map((sku) => sku.skuCode),
+    familySlugs: [
+      ...new Set(
+        [...skuById.values()]
+          .map((sku) => sku.family?.slug)
+          .filter((slug): slug is string => Boolean(slug)),
+      ),
+    ],
+  };
+  await emitEvent(tenantId, "order.created", eventData);
+  await emitEvent(tenantId, "order.paid", eventData);
+  if (earnedPoints.gt(0)) {
+    await emitEvent(tenantId, "loyalty.earned", {
+      customerOrgId,
+      orderId: created.order.id,
+      points: Number(earnedPoints),
+    });
+  }
+  if (created.loyaltyRedeemed.gt(0)) {
+    await emitEvent(tenantId, "loyalty.redeemed", {
+      customerOrgId,
+      orderId: created.order.id,
+      points: Number(created.loyaltyRedeemed),
+    });
   }
 
   return { orderId: created.order.id, orderNumber: created.order.orderNumber };

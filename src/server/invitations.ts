@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { generateToken, hashToken } from "@/lib/crypto";
 import { audit } from "@/server/audit";
 import { sendMail } from "@/server/mail";
+import { emitEvent } from "@/server/events";
 import type { CustomerRoleType } from "@/generated/prisma/client";
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (configurable later)
@@ -112,7 +113,7 @@ export async function acceptInvitation(input: {
   const name = input.name.trim();
   if (!name) throw new Error("Your name is required.");
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const claimed = await tx.invitation.updateMany({
       where: {
         tokenHash: hashToken(input.token),
@@ -181,6 +182,13 @@ export async function acceptInvitation(input: {
       },
       tx,
     );
-    return { userId: user.id, orgId };
+    return { userId: user.id, orgId, orgCreated: !invitation.customerOrgId };
   });
+  if (result.orgCreated) {
+    await emitEvent(input.tenantId, "customer.created", {
+      customerOrgId: result.orgId,
+      source: "invitation",
+    });
+  }
+  return { userId: result.userId, orgId: result.orgId };
 }

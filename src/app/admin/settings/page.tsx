@@ -72,11 +72,21 @@ export default async function SettingsPage() {
               Policies (Terms, Shipping, Refund, Privacy)
             </a>
           </li>
+          <li>
+            <a href="/admin/settings/automations" className="underline">
+              Automations
+            </a>
+          </li>
+          <li>
+            <a href="/admin/settings/integrations" className="underline">
+              Integrations (API keys, webhooks, inventory sync, email)
+            </a>
+          </li>
         </ul>
       </Card>
       <p className="text-xs text-slate-500">
-        Domains, email sending, payments, API keys, and webhooks arrive in
-        later phases.
+        Custom domains and payment processor configuration arrive in a later
+        phase.
       </p>
     </div>
   );

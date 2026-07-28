@@ -101,6 +101,17 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M21 21l-4.3-4.3" />
     </>
   ),
+  automations: (
+    <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" />
+  ),
+  integrations: (
+    <>
+      <path d="M9 3v4a2 2 0 0 1-2 2H3" />
+      <path d="M15 21v-4a2 2 0 0 1 2-2h4" />
+      <path d="M21 9h-4a2 2 0 0 1-2-2V3" />
+      <path d="M3 15h4a2 2 0 0 1 2 2v4" />
+    </>
+  ),
 };
 
 function Icon({ name }: { name: string }) {
@@ -163,6 +174,8 @@ const NAV: NavItem[] = [
       { href: "/admin/roles", label: "Roles & Permissions", icon: "roles" },
       { href: "/admin/settings/onboarding", label: "Onboarding", icon: "onboarding" },
       { href: "/admin/settings/policies", label: "Policies", icon: "policies" },
+      { href: "/admin/settings/automations", label: "Automations", icon: "automations" },
+      { href: "/admin/settings/integrations", label: "Integrations", icon: "integrations" },
       { href: "/admin/audit", label: "Audit Log", icon: "audit" },
     ],
   },

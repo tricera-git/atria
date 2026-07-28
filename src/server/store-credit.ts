@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { audit } from "@/server/audit";
+import { emitEvent } from "@/server/events";
 import type { StoreCreditType } from "@/generated/prisma/client";
 
 // Store credit (codex §25): a ledger, never a balance field. Every mutation
@@ -122,5 +123,10 @@ export async function grantStoreCredit(input: {
       },
       tx,
     );
+  });
+  await emitEvent(input.tenantId, "store_credit.created", {
+    customerOrgId: input.customerOrgId,
+    amount: Number(amount),
+    creditType: input.type,
   });
 }

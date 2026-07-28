@@ -10,5 +10,10 @@ export default defineConfig({
   },
   datasource: {
     url: process.env["DATABASE_URL"],
+    // Scratch database used by `prisma migrate diff --from-migrations` when
+    // generating migration SQL non-interactively (migrate dev needs a TTY).
+    shadowDatabaseUrl:
+      process.env["SHADOW_DATABASE_URL"] ??
+      process.env["DATABASE_URL"]?.replace(/\/[^/?]+(\?.*)?$/, "/fyf_shadow$1"),
   },
 });

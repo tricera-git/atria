@@ -136,6 +136,19 @@ model Tenant {
   complementaryProducts ComplementaryProduct[]
   quotes                Quote[]
   taxCertificates       TaxExemptionCertificate[]
+  automationRules       AutomationRule[]
+  automationExecutions  AutomationExecution[]
+  apiKeys               ApiKey[]
+  webhookEndpoints      WebhookEndpoint[]
+  webhookDeliveries     WebhookDelivery[]
+  outboundEvents        OutboundEvent[]
+  inventorySyncConfig   InventorySyncConfig?
+  inventorySyncLogs     InventorySyncLog[]
+  emailSenderConfig     EmailSenderConfig?
+
+  // Mutating automation actions (change tier, suspend account) run only when
+  // the tenant has deliberately enabled them (codex §40.4).
+  automationMutatingEnabled Boolean @default(false)
 
   @@map("tenants")
 }
@@ -276,6 +289,8 @@ model CustomerOrganization {
   // Sales-rep order approval (§31): AUTOMATIC lets the rep charge directly;
   // MANUAL requires the customer to review via a quote/preloaded cart
   repOrderApproval   RepApprovalMode   @default(AUTOMATIC)
+  // Free-form labels usable in automation conditions ("Customer Tag = VIP")
+  tags               Json              @default("[]")
   applicationId      String?           @unique
   approvedAt         DateTime?
   createdAt          DateTime          @default(now())
@@ -587,9 +602,12 @@ model ProductSKU {
   status       ProductStatus @default(ACTIVE)
   minQuantity  Int           @default(1)
   isBundle     Boolean       @default(false)
-  // Cached availability; full native/external inventory arrives in Phase E
+  // Cached availability; full native/external inventory arrives in Phase E.
+  // For EXTERNAL inventory tenants, quantityOnHand is a cache refreshed by
+  // sync/API — lastSyncedAt records when (codex §17.2).
   trackInventory Boolean     @default(true)
   quantityOnHand Int         @default(0)
+  lastSyncedAt   DateTime?
   sortOrder    Int           @default(0)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -1704,4 +1722,210 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@index([entityType, entityId])
   @@map("audit_logs")
+}
+
+// ─── Automation, API, webhooks, integrations (Phase H) ───────────────────────
+// Generic trigger → conditions → actions engine (codex §40). Triggers and
+// actions are string keys + JSON config so new kinds don't need migrations.
+
+model AutomationRule {
+  id         String   @id @default(cuid())
+  tenantId   String
+  name       String
+  // Event type key, e.g. "order.created", "customer.lifetime_sales_threshold"
+  trigger    String
+  // [{field, op, value}] — AND semantics (codex §40.2)
+  conditions Json     @default("[]")
+  // [{type, config}] (codex §40.3)
+  actions    Json     @default("[]")
+  isActive   Boolean  @default(true)
+  // Threshold rules fire once per subject when crossed (§40.5); a cooldown
+  // permits re-firing after N minutes (architecture for reset behavior).
+  fireOnce        Boolean @default(true)
+  cooldownMinutes Int?
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant     Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  states     AutomationRuleState[]
+  executions AutomationExecution[]
+
+  @@index([tenantId, trigger, isActive])
+  @@map("automation_rules")
+}
+
+// Per-(rule, subject) execution state powering once-on-crossing behavior.
+model AutomationRuleState {
+  id          String   @id @default(cuid())
+  ruleId      String
+  // Usually the customer org id; "global" when no subject applies
+  subjectKey  String
+  firedCount  Int      @default(0)
+  lastFiredAt DateTime
+
+  rule AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, subjectKey])
+  @@map("automation_rule_states")
+}
+
+model AutomationExecution {
+  id         String   @id @default(cuid())
+  tenantId   String
+  ruleId     String
+  eventId    String
+  subjectKey String
+  // Per-action results: [{type, ok, detail}]
+  results    Json
+  firedAt    DateTime @default(now())
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rule   AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, firedAt])
+  @@index([ruleId])
+  @@map("automation_executions")
+}
+
+// Tenant-scoped API keys (codex §51). Only the SHA-256 hash of the secret is
+// stored; the plaintext is shown once at creation/rotation.
+model ApiKey {
+  id          String    @id @default(cuid())
+  tenantId    String
+  name        String
+  // First characters of the key, for display ("gh_live_ab12…")
+  prefix      String
+  secretHash  String    @unique
+  // Permission scopes, e.g. ["read:catalog", "write:inventory"]
+  scopes      Json      @default("[]")
+  createdById String?
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("api_keys")
+}
+
+// Immutable outbound event log: the source of truth webhooks and automations
+// fan out from. Stable event IDs let consumers deduplicate (codex §53).
+model OutboundEvent {
+  id         String   @id @default(cuid())
+  tenantId   String
+  type       String
+  data       Json
+  occurredAt DateTime @default(now())
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([tenantId, type, occurredAt])
+  @@map("outbound_events")
+}
+
+model WebhookEndpoint {
+  id            String    @id @default(cuid())
+  tenantId      String
+  url           String
+  // HMAC signing secret; retained (not hashed) because every delivery is signed
+  secret        String
+  // Subscribed event types; ["*"] = all
+  events        Json      @default("[\"*\"]")
+  isActive      Boolean   @default(true)
+  lastSuccessAt DateTime?
+  failureCount  Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([tenantId])
+  @@map("webhook_endpoints")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+model WebhookDelivery {
+  id              String                @id @default(cuid())
+  tenantId        String
+  endpointId      String
+  eventId         String
+  eventType       String
+  payload         Json
+  status          WebhookDeliveryStatus @default(PENDING)
+  attempts        Int                   @default(0)
+  nextAttemptAt   DateTime              @default(now())
+  lastAttemptAt   DateTime?
+  responseCode    Int?
+  // Truncated response body for debugging (codex §53.1)
+  responseExcerpt String?
+  createdAt       DateTime              @default(now())
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  event    OutboundEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([endpointId, createdAt])
+  @@map("webhook_deliveries")
+}
+
+enum InventorySyncMode {
+  NATIVE
+  EXTERNAL
+}
+
+// External inventory synchronization (codex §17.2): quantities are cached
+// locally and refreshed from a JSON feed on a schedule (plus API pushes).
+model InventorySyncConfig {
+  tenantId        String            @id
+  mode            InventorySyncMode @default(NATIVE)
+  feedUrl         String?
+  intervalMinutes Int               @default(30)
+  lastRunAt       DateTime?
+  lastStatus      String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("inventory_sync_configs")
+}
+
+model InventorySyncLog {
+  id           String   @id @default(cuid())
+  tenantId     String
+  source       String
+  status       String
+  itemsUpdated Int      @default(0)
+  // Unknown SKUs / errors, for mismatch review
+  mismatches   Json     @default("[]")
+  startedAt    DateTime @default(now())
+  finishedAt   DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, startedAt])
+  @@map("inventory_sync_logs")
+}
+
+// Branded sending domain configuration + DNS verification results (codex §49).
+model EmailSenderConfig {
+  tenantId     String    @id
+  senderName   String?
+  senderEmail  String?
+  domain       String?
+  spfVerified  Boolean   @default(false)
+  dkimVerified Boolean   @default(false)
+  dmarcFound   Boolean   @default(false)
+  lastCheckedAt DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("email_sender_configs")
 }

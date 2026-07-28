@@ -276,7 +276,7 @@ export async function updateSku(
   tenantId: string,
   skuId: string,
   input: Partial<SkuInput>,
-  actorUserId: string,
+  actorUserId: string | null,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const sku = await tx.productSKU.findFirst({

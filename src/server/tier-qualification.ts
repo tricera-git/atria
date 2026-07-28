@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/server/audit";
+import { emitEvent } from "@/server/events";
 import { Prisma } from "@/generated/prisma/client";
 
 // Spend-based tier automation (codex §21.2): advancement and downgrade happen
@@ -77,6 +78,15 @@ export async function recalculateTier(
       },
       tx,
     );
+  });
+  const newTier = qualifiedTierId
+    ? tiers.find((tier) => tier.id === qualifiedTierId)
+    : null;
+  await emitEvent(tenantId, "customer.tier_changed", {
+    customerOrgId,
+    fromTier: org.tier?.name ?? null,
+    toTier: newTier?.name ?? null,
+    source: "spend_qualification",
   });
   return qualifiedTierId;
 }
