@@ -8,3 +8,16 @@
 body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
+
+/* Application-form field widths (set in the Customer Onboarding Form
+   builder). Full width on small screens; the configured 12-grid span from
+   sm: up. */
+.app-field {
+  grid-column: span 12 / span 12;
+  min-width: 0;
+}
+@media (min-width: 640px) {
+  .app-field {
+    grid-column: span var(--span, 12) / span var(--span, 12);
+  }
+}

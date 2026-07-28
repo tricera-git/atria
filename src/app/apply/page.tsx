@@ -58,6 +58,7 @@ export default async function ApplyPage({
                   options: field.options,
                   visibleIf: field.visibleIf,
                   helpText: field.helpText,
+                  span: field.span,
                 }))}
                 action={submitApplicationAction}
               />

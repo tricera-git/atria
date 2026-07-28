@@ -390,6 +390,9 @@ model ApplicationFieldDefinition {
   visibleIf Json?
   helpText  String?
   sortOrder Int                  @default(0)
+  // Layout width on the application form, in 12-grid columns (12 = full,
+  // 6 = half, 4 = third…). Set visually in the form builder.
+  span      Int                  @default(12)
   isActive  Boolean              @default(true)
   createdAt DateTime             @default(now())
   updatedAt DateTime             @updatedAt

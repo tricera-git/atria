@@ -405,6 +405,38 @@ export async function upsertFieldDefinition(
   });
 }
 
+// Persists the visual form-builder layout: field order and 12-grid widths.
+export async function saveFieldLayout(
+  tenantId: string,
+  layout: { key: string; sortOrder: number; span: number }[],
+  actorUserId: string,
+): Promise<void> {
+  const SPANS = new Set([3, 4, 6, 8, 9, 12]);
+  await prisma.$transaction(async (tx) => {
+    for (const entry of layout) {
+      if (!SPANS.has(entry.span)) {
+        throw new Error("Invalid field width.");
+      }
+      await tx.applicationFieldDefinition.updateMany({
+        where: { tenantId, key: entry.key },
+        data: { sortOrder: entry.sortOrder, span: entry.span },
+      });
+    }
+    await audit(
+      {
+        tenantId,
+        actorUserId,
+        action: "onboarding.layout_updated",
+        entityType: "ApplicationFieldDefinition",
+        newValue: {
+          order: layout.map((entry) => `${entry.key}:${entry.span}`),
+        },
+      },
+      tx,
+    );
+  });
+}
+
 export async function setFieldActive(
   tenantId: string,
   key: string,

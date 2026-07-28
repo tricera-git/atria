@@ -12,6 +12,7 @@ export interface FieldSpec {
   options: unknown;
   visibleIf: unknown;
   helpText: string | null;
+  span: number;
 }
 
 // Renders the tenant-configured application form with conditional visibility
@@ -31,8 +32,8 @@ export function ApplyForm({
   }
 
   return (
-    <form action={action} className="space-y-4">
-      <label className="block text-sm font-medium">
+    <form action={action} className="grid grid-cols-12 gap-4">
+      <label className="app-field block text-sm font-medium">
         Contact email
         <input
           name="email"
@@ -51,7 +52,11 @@ export function ApplyForm({
         const options = parseOptions(field.options);
         const requiredMark = field.required ? " *" : "";
         return (
-          <div key={field.key}>
+          <div
+            key={field.key}
+            className="app-field"
+            style={{ "--span": field.span } as React.CSSProperties}
+          >
             {field.type === "ACKNOWLEDGEMENT" || field.type === "CHECKBOX" ? (
               <label className="flex items-start gap-2 text-sm font-medium">
                 <input
@@ -171,7 +176,10 @@ export function ApplyForm({
         );
       })}
 
-      <button type="submit" className={`${buttonClass} w-full`}>
+      <button
+        type="submit"
+        className={`${buttonClass} app-field w-full`}
+      >
         Submit application
       </button>
     </form>

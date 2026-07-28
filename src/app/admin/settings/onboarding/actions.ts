@@ -3,7 +3,11 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireTenantStaff } from "@/server/context";
-import { setFieldActive, upsertFieldDefinition } from "@/server/applications";
+import {
+  saveFieldLayout,
+  setFieldActive,
+  upsertFieldDefinition,
+} from "@/server/applications";
 import type { ApplicationFieldType } from "@/generated/prisma/client";
 
 function isRedirect(error: unknown): boolean {
@@ -50,6 +54,24 @@ export async function saveFieldAction(formData: FormData): Promise<void> {
     redirect(
       `/admin/settings/onboarding?error=${encodeURIComponent(message)}`,
     );
+  }
+}
+
+// Called by the visual form builder after a drag or resize. Returns a result
+// object (instead of redirecting) so the client can show save state inline.
+export async function saveLayoutAction(
+  layout: { key: string; sortOrder: number; span: number }[],
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const ctx = await requireTenantStaff("settings:manage");
+    await saveFieldLayout(ctx.tenant.id, layout, ctx.user.id);
+    revalidatePath("/admin/settings/onboarding");
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Save failed.",
+    };
   }
 }
 
