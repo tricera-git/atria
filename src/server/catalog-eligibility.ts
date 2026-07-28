@@ -86,6 +86,47 @@ export async function visibleBundles(tenantId: string, customerOrgId: string) {
   });
 }
 
+// Deterministic complementary recommendations (§36): configured family →
+// family links, honoring the viewer's eligibility and never recommending
+// families with no in-stock visible SKUs.
+export async function complementaryFamilies(
+  tenantId: string,
+  customerOrgId: string,
+  familyId: string,
+) {
+  const links = await prisma.complementaryProduct.findMany({
+    where: { tenantId, familyId },
+    include: { recommended: true },
+  });
+  const results = [];
+  for (const link of links) {
+    const family = await prisma.productFamily.findFirst({
+      where: {
+        id: link.recommendedFamilyId,
+        tenantId,
+        status: { notIn: [...CUSTOMER_INVISIBLE_STATUSES] },
+        restrictions: { none: { customerOrgId } },
+      },
+    });
+    if (!family) continue;
+    const inStockSku = await prisma.productSKU.findFirst({
+      where: {
+        AND: [
+          skuVisibilityWhere(tenantId, customerOrgId),
+          {
+            familyId: family.id,
+            status: "ACTIVE",
+            OR: [{ trackInventory: false }, { quantityOnHand: { gt: 0 } }],
+          },
+        ],
+      },
+    });
+    if (!inStockSku) continue; // do not recommend out-of-stock items (§36)
+    results.push(family);
+  }
+  return results;
+}
+
 export function availabilityLabel(status: string, quantityOnHand: number, trackInventory: boolean): string {
   switch (status) {
     case "COMING_SOON":

@@ -38,6 +38,7 @@ model User {
   applicationMessages ApplicationMessage[]
   invitationsSent     Invitation[]
   termsAcceptances    TermsAcceptance[]
+  quotesCreated       Quote[]
 
   @@map("users")
 }
@@ -129,6 +130,12 @@ model Tenant {
   returns               Return[]
   refunds               Refund[]
   storeCreditLedger     StoreCreditLedger[]
+  loyaltyConfig         LoyaltyConfig?
+  loyaltyLedger         LoyaltyLedger[]
+  loyaltyAccelerators   LoyaltyAccelerator[]
+  complementaryProducts ComplementaryProduct[]
+  quotes                Quote[]
+  taxCertificates       TaxExemptionCertificate[]
 
   @@map("tenants")
 }
@@ -266,6 +273,9 @@ model CustomerOrganization {
   // qualification metrics keep calculating in the background.
   tierId             String?
   tierMode           TierMode          @default(AUTOMATIC)
+  // Sales-rep order approval (§31): AUTOMATIC lets the rep charge directly;
+  // MANUAL requires the customer to review via a quote/preloaded cart
+  repOrderApproval   RepApprovalMode   @default(AUTOMATIC)
   applicationId      String?           @unique
   approvedAt         DateTime?
   createdAt          DateTime          @default(now())
@@ -284,6 +294,9 @@ model CustomerOrganization {
   paymentMethods      PaymentMethod[]
   orders              Order[]
   storeCreditLedger   StoreCreditLedger[]
+  loyaltyLedger       LoyaltyLedger[]
+  quotes              Quote[]
+  taxCertificates     TaxExemptionCertificate[]
 
   @@index([tenantId, status])
   @@map("customer_organizations")
@@ -537,6 +550,9 @@ model ProductFamily {
   documents      ProductDocument[]
   quantityRuleFamilies QuantityRuleFamily[]
   promotionFamilies    PromotionFamily[]
+  loyaltyAccelerators  LoyaltyAccelerator[]
+  complementarySources ComplementaryProduct[] @relation("ComplementarySource")
+  complementaryTargets ComplementaryProduct[] @relation("ComplementaryTarget")
   lots                 Lot[]
   images               ProductImage[]
 
@@ -577,6 +593,8 @@ model ProductSKU {
   priceOverrides   CustomerPriceOverride[]
   quantityRuleSkus QuantityRuleSku[]
   promotionSkus    PromotionSku[]
+  loyaltyAccelerators LoyaltyAccelerator[]
+  quoteItems          QuoteItem[]
   scheduledChanges ScheduledPriceChange[]
   cartItems            CartItem[]
   orderItems           OrderItem[]
@@ -828,6 +846,11 @@ model Tier {
 enum TierMode {
   AUTOMATIC
   MANUAL_OVERRIDE
+}
+
+enum RepApprovalMode {
+  AUTOMATIC
+  MANUAL
 }
 
 model TierPrice {
@@ -1174,6 +1197,12 @@ model Order {
   shippingTotal   Decimal     @default(0) @db.Decimal(12, 2)
   taxTotal        Decimal     @default(0) @db.Decimal(12, 2)
   creditApplied   Decimal     @default(0) @db.Decimal(12, 2)
+  loyaltyPointsRedeemed Decimal @default(0) @db.Decimal(12, 2)
+  loyaltyDiscount       Decimal @default(0) @db.Decimal(12, 2)
+  // Commission attribution (§33): the rep who created it (rep-entered) or
+  // the org's assigned rep at placement time
+  salesRepId            String?
+  repEntered            Boolean @default(false)
   total           Decimal     @db.Decimal(12, 2)
   freeShipping    Boolean     @default(false)
   placedAt        DateTime    @default(now())
@@ -1471,6 +1500,165 @@ model StoreCreditLedger {
 
   @@index([customerOrgId, createdAt])
   @@map("store_credit_ledger")
+}
+
+// ─── Growth (Phase G) ────────────────────────────────────────────────────────
+// Loyalty is a ledger (§35): EARN rows carry `remaining` + a per-event
+// expiresAt (12 months); redemptions consume EARN rows FIFO and record their
+// consumption so payment failures and refunds can reverse precisely. Staff
+// cannot manually adjust points in Phase 1.
+
+model LoyaltyConfig {
+  tenantId        String  @id
+  enabled         Boolean @default(true)
+  // Points earned per dollar spent
+  pointsPerDollar Decimal @default(1) @db.Decimal(8, 2)
+  // Dollars granted per point at redemption (0.01 → 100 pts = $1)
+  redemptionRate  Decimal @default(0.01) @db.Decimal(8, 4)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("loyalty_configs")
+}
+
+enum LoyaltyEntryType {
+  EARN
+  REDEEM
+  REVERSAL
+  EXPIRY
+}
+
+model LoyaltyLedger {
+  id            String           @id @default(cuid())
+  tenantId      String
+  customerOrgId String
+  type          LoyaltyEntryType
+  // Signed: EARN positive, REDEEM/EXPIRY/negative-REVERSAL negative
+  points        Decimal          @db.Decimal(12, 2)
+  // EARN rows only: unconsumed, unexpired points remaining on this event
+  remaining     Decimal?         @db.Decimal(12, 2)
+  expiresAt     DateTime?
+  orderId       String?
+  // REDEEM rows: [{earnId, points}] so reversals restore exactly
+  consumption   Json?
+  note          String?
+  createdAt     DateTime         @default(now())
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+
+  @@index([customerOrgId, createdAt])
+  @@index([customerOrgId, type, expiresAt])
+  @@map("loyalty_ledger")
+}
+
+// Accelerators (§35.1): 2x points on a SKU, 3x on a family, ongoing or
+// time-limited. The best matching multiplier applies per line.
+model LoyaltyAccelerator {
+  id         String    @id @default(cuid())
+  tenantId   String
+  name       String
+  multiplier Decimal   @db.Decimal(6, 2)
+  skuId      String?
+  familyId   String?
+  startsAt   DateTime?
+  endsAt     DateTime?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sku    ProductSKU?    @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  family ProductFamily? @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
+  @@map("loyalty_accelerators")
+}
+
+// Deterministic complementary recommendations (§36), family → family.
+model ComplementaryProduct {
+  id                  String @id @default(cuid())
+  tenantId            String
+  familyId            String
+  recommendedFamilyId String
+
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  family      ProductFamily @relation("ComplementarySource", fields: [familyId], references: [id], onDelete: Cascade)
+  recommended ProductFamily @relation("ComplementaryTarget", fields: [recommendedFamilyId], references: [id], onDelete: Cascade)
+
+  @@unique([familyId, recommendedFamilyId])
+  @@map("complementary_products")
+}
+
+// Quotes / preloaded carts (§30): staff builds a cart for a customer; the
+// customer reviews at CURRENT prices and checks out. Deliberately simple.
+enum QuoteStatus {
+  OPEN
+  ACCEPTED
+  CANCELLED
+}
+
+model Quote {
+  id            String      @id @default(cuid())
+  tenantId      String
+  customerOrgId String
+  createdById   String
+  message       String?
+  status        QuoteStatus @default(OPEN)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+  createdBy    User                 @relation(fields: [createdById], references: [id])
+  items        QuoteItem[]
+
+  @@index([customerOrgId, status])
+  @@map("quotes")
+}
+
+model QuoteItem {
+  id       String @id @default(cuid())
+  quoteId  String
+  skuId    String
+  quantity Int
+
+  quote Quote      @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  sku   ProductSKU @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([quoteId, skuId])
+  @@map("quote_items")
+}
+
+// Tax exemption (§34): uploading a certificate never makes an org exempt —
+// staff review/approval does, and expiration is tracked.
+enum TaxCertStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model TaxExemptionCertificate {
+  id                String        @id @default(cuid())
+  tenantId          String
+  customerOrgId     String
+  documentUrl       String
+  jurisdiction      String
+  certificateNumber String?
+  issueDate         DateTime?
+  expirationDate    DateTime?
+  status            TaxCertStatus @default(PENDING)
+  reviewNote        String?
+  approvedById      String?
+  approvedAt        DateTime?
+  createdByUserId   String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization CustomerOrganization @relation(fields: [customerOrgId], references: [id], onDelete: Cascade)
+
+  @@index([customerOrgId, status])
+  @@map("tax_exemption_certificates")
 }
 
 // ─── Audit log ───────────────────────────────────────────────────────────────

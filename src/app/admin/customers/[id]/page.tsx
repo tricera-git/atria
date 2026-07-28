@@ -17,11 +17,14 @@ import {
 } from "@/components/ui";
 import {
   inviteUserToOrgAction,
+  reviewTaxCertificateAction,
   setCustomerStatusAction,
+  setSalesRepAction,
 } from "../actions";
 import { assignTierAction } from "../../pricing/actions";
 import { grantCreditAction } from "../../orders/actions";
 import { storeCreditBalance } from "@/server/store-credit";
+import { customerHealth } from "@/server/customer-health";
 
 export default async function CustomerDetailPage({
   params,
@@ -64,6 +67,18 @@ export default async function CustomerDetailPage({
         take: 20,
       }),
     ]);
+  const [health, taxCertificates, staffMembers] = await Promise.all([
+    customerHealth(ctx.tenant.id, org.id),
+    prisma.taxExemptionCertificate.findMany({
+      where: { customerOrgId: org.id },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.tenantStaffMembership.findMany({
+      where: { tenantId: ctx.tenant.id, status: "ACTIVE" },
+      include: { user: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
   const canControlPricing = ctx.can("pricing:control");
   const canManageCredit = ctx.can("store_credit:manage");
 
@@ -192,6 +207,134 @@ export default async function CustomerDetailPage({
           </ul>
         </Card>
       </div>
+
+      <Card title="Customer health">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
+          {[
+            ["Lifetime sales", `$${health.lifetimeSales}`],
+            ["Order count", String(health.orderCount)],
+            ["Avg order value", `$${health.averageOrderValue}`],
+            [
+              "Last order",
+              health.lastOrderAt?.toISOString().slice(0, 10) ?? "never",
+            ],
+            ["Trailing 30d", `$${health.trailing30}`],
+            ["Trailing 90d", `$${health.trailing90}`],
+            ["Trailing 365d", `$${health.trailing365}`],
+            ["Loyalty points", health.loyaltyBalance],
+            ["Open cancellations", String(health.openCancellations)],
+            ["Items in carts", String(health.activeCartValueItems)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">
+                {label}
+              </dt>
+              <dd className="text-slate-800">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {canManage ? (
+          <form
+            action={setSalesRepAction}
+            className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"
+          >
+            <input type="hidden" name="customerOrgId" value={org.id} />
+            <label className="text-sm">
+              Sales rep:{" "}
+              <select
+                name="salesRepId"
+                defaultValue={org.assignedSalesRepId ?? ""}
+                className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+              >
+                <option value="">Unassigned</option>
+                {staffMembers.map((member) => (
+                  <option key={member.userId} value={member.userId}>
+                    {member.user.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              Rep orders:{" "}
+              <select
+                name="repOrderApproval"
+                defaultValue={org.repOrderApproval}
+                className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+              >
+                <option value="AUTOMATIC">Automatic</option>
+                <option value="MANUAL">Manual customer approval</option>
+              </select>
+            </label>
+            <button className={secondaryButtonClass}>Save</button>
+          </form>
+        ) : null}
+      </Card>
+
+      <Card title="Tax exemption">
+        <ul className="space-y-2 text-sm">
+          {taxCertificates.map((certificate) => (
+            <li key={certificate.id} className="flex flex-wrap items-center gap-3">
+              <StatusBadge status={certificate.status} />
+              <a
+                href={certificate.documentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                {certificate.jurisdiction}
+                {certificate.certificateNumber
+                  ? ` #${certificate.certificateNumber}`
+                  : ""}
+              </a>
+              <span className="text-xs text-slate-500">
+                {certificate.expirationDate
+                  ? `expires ${certificate.expirationDate.toISOString().slice(0, 10)}`
+                  : "no expiration"}
+              </span>
+              {certificate.status === "PENDING" && canManage ? (
+                <span className="flex gap-2">
+                  <form action={reviewTaxCertificateAction}>
+                    <input
+                      type="hidden"
+                      name="customerOrgId"
+                      value={org.id}
+                    />
+                    <input
+                      type="hidden"
+                      name="certificateId"
+                      value={certificate.id}
+                    />
+                    <input type="hidden" name="approve" value="true" />
+                    <button className={secondaryButtonClass}>Approve</button>
+                  </form>
+                  <form action={reviewTaxCertificateAction} className="flex gap-1">
+                    <input
+                      type="hidden"
+                      name="customerOrgId"
+                      value={org.id}
+                    />
+                    <input
+                      type="hidden"
+                      name="certificateId"
+                      value={certificate.id}
+                    />
+                    <input type="hidden" name="approve" value="false" />
+                    <input
+                      name="note"
+                      placeholder="Reject note"
+                      className={`${inputClass} w-36`}
+                    />
+                    <button className={secondaryButtonClass}>Reject</button>
+                  </form>
+                </span>
+              ) : null}
+            </li>
+          ))}
+          {taxCertificates.length === 0 ? (
+            <li className="text-slate-500">No certificates submitted.</li>
+          ) : null}
+        </ul>
+      </Card>
 
       <Card title={`Store credit — balance $${Number(creditBalance).toFixed(2)}`}>
         <ul className="space-y-1 text-xs text-slate-600">

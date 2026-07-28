@@ -8,6 +8,8 @@ import { addAddress, addPaymentMethod, removeAddress, removePaymentMethod } from
 import { CheckoutError, placeOrder } from "@/server/checkout";
 import { reorder } from "@/server/orders";
 import { requestCancellation, requestReturn } from "@/server/fulfillment";
+import { acceptQuote } from "@/server/quotes";
+import { submitTaxCertificate } from "@/server/tax-exemption";
 import type { ReturnResolution } from "@/generated/prisma/client";
 
 function isRedirect(error: unknown): boolean {
@@ -180,6 +182,7 @@ export async function placeOrderAction(formData: FormData): Promise<void> {
       billingAddressId: String(formData.get("billingAddressId") ?? ""),
       paymentMethodId: String(formData.get("paymentMethodId") ?? ""),
       poNumber: String(formData.get("poNumber") ?? ""),
+      redeemPoints: Number(formData.get("redeemPoints") ?? 0) || 0,
     });
   } catch (error) {
     if (isRedirect(error)) throw error;
@@ -235,6 +238,48 @@ export async function requestReturnAction(formData: FormData): Promise<void> {
   } catch (error) {
     if (isRedirect(error)) throw error;
     errorRedirect(`/portal/orders/${orderId}`, error);
+  }
+}
+
+export async function acceptQuoteAction(formData: FormData): Promise<void> {
+  const ctx = await requireCustomer("orders:place");
+  try {
+    const skipped = await acceptQuote({
+      tenantId: ctx.tenant.id,
+      customerOrgId: ctx.organization.id,
+      quoteId: String(formData.get("quoteId") ?? ""),
+      userId: ctx.user.id,
+    });
+    revalidatePath("/portal/cart");
+    redirect(
+      skipped.length
+        ? `/portal/cart?warning=${encodeURIComponent(`Unavailable, skipped: ${skipped.join(", ")}`)}`
+        : "/portal/cart",
+    );
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect("/portal", error);
+  }
+}
+
+export async function submitTaxCertificateAction(
+  formData: FormData,
+): Promise<void> {
+  const ctx = await requireCustomer("account:manage");
+  try {
+    await submitTaxCertificate({
+      tenantId: ctx.tenant.id,
+      customerOrgId: ctx.organization.id,
+      documentUrl: String(formData.get("documentUrl") ?? ""),
+      jurisdiction: String(formData.get("jurisdiction") ?? ""),
+      certificateNumber: String(formData.get("certificateNumber") ?? ""),
+      expirationDate: String(formData.get("expirationDate") ?? "") || undefined,
+      userId: ctx.user.id,
+    });
+    revalidatePath("/portal/organization");
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect("/portal/organization", error);
   }
 }
 

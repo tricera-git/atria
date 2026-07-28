@@ -14,10 +14,12 @@ import {
   thClass,
 } from "@/components/ui";
 import {
+  addComplementaryAction,
   addDocumentAction,
   addImageAction,
   addRestrictionAction,
   createSkuAction,
+  removeComplementaryAction,
   removeImageAction,
   removeRestrictionAction,
   updateFamilyAction,
@@ -64,16 +66,25 @@ export default async function FamilyEditorPage({
   if (!family) notFound();
   const familyReturnTo = `/admin/catalog/${familyId}`;
 
-  const [organizations, tiers] = await Promise.all([
-    prisma.customerOrganization.findMany({
-      where: { tenantId: ctx.tenant.id },
-      orderBy: { legalName: "asc" },
-    }),
-    prisma.tier.findMany({
-      where: { tenantId: ctx.tenant.id },
-      orderBy: { rank: "asc" },
-    }),
-  ]);
+  const [organizations, tiers, otherFamilies, complementaryLinks] =
+    await Promise.all([
+      prisma.customerOrganization.findMany({
+        where: { tenantId: ctx.tenant.id },
+        orderBy: { legalName: "asc" },
+      }),
+      prisma.tier.findMany({
+        where: { tenantId: ctx.tenant.id },
+        orderBy: { rank: "asc" },
+      }),
+      prisma.productFamily.findMany({
+        where: { tenantId: ctx.tenant.id, id: { not: familyId } },
+        orderBy: { name: "asc" },
+      }),
+      prisma.complementaryProduct.findMany({
+        where: { familyId },
+        include: { recommended: true },
+      }),
+    ]);
   const canControlPricing = ctx.can("pricing:control");
 
   return (
@@ -512,6 +523,47 @@ export default async function FamilyEditorPage({
           </label>
           <button className={`${buttonClass} self-end`}>Add image</button>
         </form>
+      </Card>
+
+      <Card title="Complementary products (shown as 'Pairs well with')">
+        <ul className="space-y-1 text-sm">
+          {complementaryLinks.map((link) => (
+            <li key={link.id} className="flex items-center gap-3">
+              <span className="font-medium">{link.recommended.name}</span>
+              <form action={removeComplementaryAction}>
+                <input type="hidden" name="linkId" value={link.id} />
+                <input type="hidden" name="familyId" value={family.id} />
+                <button className="text-xs text-slate-500 underline">
+                  Remove
+                </button>
+              </form>
+            </li>
+          ))}
+          {complementaryLinks.length === 0 ? (
+            <li className="text-slate-500">No recommendations configured.</li>
+          ) : null}
+        </ul>
+        {otherFamilies.length ? (
+          <form
+            action={addComplementaryAction}
+            className="mt-3 flex max-w-md gap-3"
+          >
+            <input type="hidden" name="familyId" value={family.id} />
+            <select
+              name="recommendedFamilyId"
+              required
+              className="flex-1 rounded-md border border-slate-300 px-2 py-2 text-sm"
+            >
+              <option value="">Recommend family…</option>
+              {otherFamilies.map((other) => (
+                <option key={other.id} value={other.id}>
+                  {other.name}
+                </option>
+              ))}
+            </select>
+            <button className={buttonClass}>Add</button>
+          </form>
+        ) : null}
       </Card>
 
       <Card title="Customer restrictions (family-wide)">

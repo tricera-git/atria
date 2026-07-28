@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireCustomer } from "@/server/customer-context";
 import {
   availabilityLabel,
+  complementaryFamilies,
   visibleFamilyDetail,
 } from "@/server/catalog-eligibility";
 import { unitPricesForCustomer } from "@/server/pricing";
@@ -40,6 +41,11 @@ export default async function FamilyPage({
   const canOrder = ctx.can("orders:place");
   const purchasable = (status: string) =>
     !["HIDDEN", "DISCONTINUED", "RESTRICTED", "COMING_SOON"].includes(status);
+  const recommendations = await complementaryFamilies(
+    ctx.tenant.id,
+    ctx.organization.id,
+    family.id,
+  );
 
   return (
     <div className="space-y-6">
@@ -184,6 +190,27 @@ export default async function FamilyPage({
           </tbody>
         </table>
       </Card>
+
+      {recommendations.length ? (
+        <Card title="Pairs well with">
+          <div className="flex flex-wrap gap-3">
+            {recommendations.map((recommended) => (
+              <Link
+                key={recommended.id}
+                href={`/portal/shop/${recommended.slug}`}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium hover:border-slate-400"
+              >
+                {recommended.name}
+                {recommended.description ? (
+                  <span className="mt-0.5 block max-w-xs truncate text-xs font-normal text-slate-500">
+                    {recommended.description}
+                  </span>
+                ) : null}
+              </Link>
+            ))}
+          </div>
+        </Card>
+      ) : null}
 
       {family.documents.length ? (
         <Card title="Documents">

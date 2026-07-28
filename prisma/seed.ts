@@ -724,6 +724,62 @@ async function main() {
     });
   }
 
+  // ─── Phase G: sales rep, loyalty accelerator, complementary products ──────
+  const sarah = await prisma.user.findUnique({
+    where: { email: "sarah@fyfmedical.com" },
+  });
+  if (sarah) {
+    await prisma.customerOrganization.update({
+      where: { id: pureAesthetics.id },
+      data: { assignedSalesRepId: sarah.id },
+    });
+  }
+  if (bpcFamily) {
+    const existingAccelerator = await prisma.loyaltyAccelerator.findFirst({
+      where: { tenantId: tenant.id, name: "2x points on BPC-157" },
+    });
+    if (!existingAccelerator) {
+      await prisma.loyaltyAccelerator.create({
+        data: {
+          tenantId: tenant.id,
+          name: "2x points on BPC-157",
+          multiplier: "2.00",
+          familyId: bpcFamily.id,
+        },
+      });
+    }
+    if (tbFamily) {
+      await prisma.complementaryProduct.upsert({
+        where: {
+          familyId_recommendedFamilyId: {
+            familyId: bpcFamily.id,
+            recommendedFamilyId: tbFamily.id,
+          },
+        },
+        update: {},
+        create: {
+          tenantId: tenant.id,
+          familyId: bpcFamily.id,
+          recommendedFamilyId: tbFamily.id,
+        },
+      });
+      await prisma.complementaryProduct.upsert({
+        where: {
+          familyId_recommendedFamilyId: {
+            familyId: tbFamily.id,
+            recommendedFamilyId: bpcFamily.id,
+          },
+        },
+        update: {},
+        create: {
+          tenantId: tenant.id,
+          familyId: tbFamily.id,
+          recommendedFamilyId: bpcFamily.id,
+        },
+      });
+    }
+  }
+
   await prisma.auditLog.create({
     data: {
       actorType: "SYSTEM",

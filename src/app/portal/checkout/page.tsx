@@ -5,6 +5,7 @@ import { requireCustomer } from "@/server/customer-context";
 import { loadCartView } from "@/server/cart";
 import { orgHasAcceptedActiveTerms } from "@/server/terms";
 import { storeCreditBalance } from "@/server/store-credit";
+import { getLoyaltyConfig, loyaltyBalance } from "@/server/loyalty";
 import {
   Card,
   ErrorNotice,
@@ -47,10 +48,11 @@ export default async function CheckoutPage({
       }),
       orgHasAcceptedActiveTerms(ctx.tenant.id, ctx.organization.id),
     ]);
-  const creditBalance = await storeCreditBalance(
-    ctx.tenant.id,
-    ctx.organization.id,
-  );
+  const [creditBalance, loyaltyConfig, pointsBalance] = await Promise.all([
+    storeCreditBalance(ctx.tenant.id, ctx.organization.id),
+    getLoyaltyConfig(ctx.tenant.id),
+    loyaltyBalance(ctx.tenant.id, ctx.organization.id),
+  ]);
 
   if (cart.items.length === 0 || !pricing) redirect("/portal/cart");
   const creditToApply = Math.min(
@@ -196,6 +198,27 @@ export default async function CheckoutPage({
                 ))}
               </select>
             </label>
+            {loyaltyConfig.enabled && Number(pointsBalance) > 0 ? (
+              <label className="block text-sm font-medium">
+                Redeem loyalty points (you have{" "}
+                {Number(pointsBalance).toFixed(0)} — worth $
+                {(Number(pointsBalance) * Number(loyaltyConfig.redemptionRate)).toFixed(2)}
+                )
+                <input
+                  name="redeemPoints"
+                  type="number"
+                  min="0"
+                  max={Number(pointsBalance)}
+                  step="1"
+                  defaultValue={0}
+                  className={`${inputClass} mt-1`}
+                />
+                <span className="mt-1 block text-xs font-normal text-slate-500">
+                  {(1 / Number(loyaltyConfig.redemptionRate)).toFixed(0)} points
+                  = $1 off. Applied before store credit.
+                </span>
+              </label>
+            ) : null}
             {poMode !== "HIDDEN" ? (
               <label className="block text-sm font-medium">
                 PO number{poMode === "REQUIRED" ? " *" : " (optional)"}

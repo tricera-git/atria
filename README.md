@@ -5,11 +5,12 @@ Built per the FYF Gated Commerce Build Codex; the platform itself is
 tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
 deployment).
 
-**Status: Phase F (Fulfillment) complete** — Phases A–E plus fulfillment:
-split shipments with tracking and lot assignment (surfacing the fulfilled
-lot's COA on the customer order), cancellation requests, returns/RMA, gateway
-refunds, and the store-credit ledger that auto-applies at checkout before the
-payment method is charged.
+**Status: Phase G (Growth) complete** — Phases A–F plus growth: the loyalty
+ledger (earn with accelerators, FIFO redemption at checkout, per-event
+12-month expiry, refund reversal), complementary recommendations,
+quotes/preloaded carts, sales-rep order entry with attribution and
+assigned-account visibility, customer health metrics, and tax exemption
+certificates.
 
 ## Stack
 
@@ -210,9 +211,30 @@ tests/                 # vitest suites
   the snapshot value via `gateway.refund()` or grants store credit, with
   optional restock. Refunds can never exceed the captured amount.
 
+## Phase G notes
+
+- Loyalty (`src/server/loyalty.ts`, §35): EARN rows carry `remaining` + a
+  per-event 12-month expiry; redemptions consume FIFO under the same
+  customer-org row lock as store credit and record their consumption, so
+  payment failures restore exactly. Redemption applies before store credit at
+  checkout (§71 order); fully consistent reversal on refunds. Accelerators
+  (SKU/family, optional window) multiply earn per line; expiry runs from the
+  loyalty admin screen until the Phase H worker. No manual point adjustments.
+- Quotes (§30, `src/server/quotes.ts`): staff/rep builds a preloaded cart,
+  Owner/Admin + Purchaser users are emailed a review link, and acceptance
+  loads the ACTIVE cart at current prices.
+- Rep orders (§31–33): `placeOrder({repUserId})` records the rep as actor and
+  attribution target; customer-originated orders attribute to the assigned
+  rep. MANUAL approval mode blocks direct rep placement (send a quote
+  instead). The `/admin/sales` console scopes to assigned accounts (§32).
+- Tax exemption (§34): APPROVED + unexpired certificates only
+  (`isTaxExempt()`); review from the customer page.
+- Complementary recommendations (§36) are family→family links honoring
+  eligibility and stock; customer health (§42) aggregates on demand.
+
 ## Next phases
 
-Phase G: growth — loyalty ledger + accelerators + redemption, complementary
-recommendations, quotes/preloaded carts, sales-rep orders + attribution,
-customer health metrics, tax exemption. Then automation/API (H), reporting
+Phase H: automation engine (trigger→conditions→actions, once-on-crossing
+thresholds, gated mutating actions), REST API + keys, webhooks with
+retry/replay, external inventory sync, email domain config. Then reporting
 polish (I).

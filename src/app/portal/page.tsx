@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { requireCustomer } from "@/server/customer-context";
 import { orgHasAcceptedActiveTerms } from "@/server/terms";
 import { storeCreditBalance } from "@/server/store-credit";
+import { loyaltyBalance } from "@/server/loyalty";
+import { listOpenQuotes } from "@/server/quotes";
 import { CUSTOMER_ROLE_LABELS } from "@/lib/customer-permissions";
 import { Card, StatCard, StatusBadge } from "@/components/ui";
 
@@ -33,6 +35,12 @@ export default async function PortalHome() {
   const creditBalance = ctx.can("credit:view")
     ? await storeCreditBalance(ctx.tenant.id, ctx.organization.id)
     : null;
+  const [points, openQuotes] = await Promise.all([
+    ctx.can("loyalty:view")
+      ? loyaltyBalance(ctx.tenant.id, ctx.organization.id)
+      : Promise.resolve(null),
+    listOpenQuotes(ctx.tenant.id, ctx.organization.id),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -77,6 +85,20 @@ export default async function PortalHome() {
         </Card>
       ) : null}
 
+      {openQuotes.map((quote) => (
+        <Card key={quote.id}>
+          <p className="text-sm text-slate-700">
+            <span className="font-medium">{quote.createdBy.name}</span> at{" "}
+            {ctx.tenant.branding?.storefrontName ?? ctx.tenant.name} prepared an
+            order for you ({quote.items.length} item
+            {quote.items.length === 1 ? "" : "s"}).{" "}
+            <Link href={`/portal/quotes/${quote.id}`} className="underline">
+              Review &amp; checkout
+            </Link>
+          </p>
+        </Card>
+      ))}
+
       {!termsAccepted ? (
         <Card>
           <p className="text-sm text-amber-700">
@@ -98,7 +120,14 @@ export default async function PortalHome() {
         ) : (
           <StatCard label="Locations" value={locationCount} />
         )}
-        <StatCard label="Users" value={memberCount} />
+        {points !== null && Number(points) > 0 ? (
+          <StatCard
+            label="Loyalty points"
+            value={Number(points).toFixed(0)}
+          />
+        ) : (
+          <StatCard label="Users" value={memberCount} />
+        )}
         <StatCard
           label="Shop"
           value={

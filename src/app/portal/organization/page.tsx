@@ -24,6 +24,7 @@ import {
   addPaymentMethodAction,
   removeAddressAction,
   removePaymentMethodAction,
+  submitTaxCertificateAction,
 } from "../commerce-actions";
 
 export default async function OrganizationPage({
@@ -36,7 +37,14 @@ export default async function OrganizationPage({
   const canManageUsers = ctx.can("users:manage");
   const canManageLocations = ctx.can("locations:manage");
 
-  const [locations, members, pendingInvitations, addresses, paymentMethods] =
+  const [
+    locations,
+    members,
+    pendingInvitations,
+    addresses,
+    paymentMethods,
+    taxCertificates,
+  ] =
     await Promise.all([
     prisma.customerLocation.findMany({
       where: { customerOrgId: ctx.organization.id },
@@ -62,9 +70,14 @@ export default async function OrganizationPage({
       where: { customerOrgId: ctx.organization.id, status: "ACTIVE" },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     }),
+    prisma.taxExemptionCertificate.findMany({
+      where: { customerOrgId: ctx.organization.id },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
   const canManageAddresses = ctx.can("addresses:manage");
   const canManagePayments = ctx.can("payment_methods:manage");
+  const canManageAccount = ctx.can("account:manage");
 
   const org = ctx.organization;
 
@@ -354,6 +367,73 @@ export default async function OrganizationPage({
             </p>
           </>
         ) : null}
+      </Card>
+
+      <Card title="Tax exemption certificates">
+        <ul className="space-y-1 text-sm">
+          {taxCertificates.map((certificate) => (
+            <li key={certificate.id} className="flex items-center gap-3">
+              <StatusBadge status={certificate.status} />
+              <a
+                href={certificate.documentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                {certificate.jurisdiction}
+                {certificate.certificateNumber
+                  ? ` #${certificate.certificateNumber}`
+                  : ""}
+              </a>
+              <span className="text-xs text-slate-500">
+                {certificate.expirationDate
+                  ? `expires ${certificate.expirationDate.toISOString().slice(0, 10)}`
+                  : "no expiration"}
+                {certificate.reviewNote ? ` — ${certificate.reviewNote}` : ""}
+              </span>
+            </li>
+          ))}
+          {taxCertificates.length === 0 ? (
+            <li className="text-slate-500">No certificates submitted.</li>
+          ) : null}
+        </ul>
+        {canManageAccount ? (
+          <form
+            action={submitTaxCertificateAction}
+            className="mt-4 flex max-w-2xl flex-wrap gap-3"
+          >
+            <label className="flex-1 text-xs font-medium text-slate-600">
+              Certificate document URL
+              <input name="documentUrl" required className={`${inputClass} mt-1`} />
+            </label>
+            <label className="text-xs font-medium text-slate-600">
+              Jurisdiction
+              <input
+                name="jurisdiction"
+                required
+                placeholder="e.g. NC"
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-600">
+              Certificate #
+              <input name="certificateNumber" className={`${inputClass} mt-1`} />
+            </label>
+            <label className="text-xs font-medium text-slate-600">
+              Expires
+              <input
+                name="expirationDate"
+                type="date"
+                className={`${inputClass} mt-1`}
+              />
+            </label>
+            <button className={`${buttonClass} self-end`}>Submit</button>
+          </form>
+        ) : null}
+        <p className="mt-2 text-xs text-slate-500">
+          Certificates are reviewed by our team — submitting one does not make
+          your account exempt until it&apos;s approved.
+        </p>
       </Card>
     </div>
   );

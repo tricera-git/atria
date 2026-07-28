@@ -9,6 +9,14 @@ import { orgHasAcceptedActiveTerms } from "@/server/terms";
 import { getPaymentGateway } from "@/server/payments";
 import { recalculateTier } from "@/server/tier-qualification";
 import { lockedBalance, writeLedgerEntry } from "@/server/store-credit";
+import {
+  activeAccelerators,
+  computeEarnPoints,
+  consumeForRedemption,
+  getLoyaltyConfig,
+  recordEarn,
+  restoreRedemption,
+} from "@/server/loyalty";
 
 // Checkout (codex §23, §66, §71). Flow:
 //   1. Revalidate everything server-side: org status, terms, addresses,
@@ -37,6 +45,11 @@ interface PlaceOrderInput {
   billingAddressId: string;
   paymentMethodId: string;
   poNumber?: string;
+  // Loyalty points the customer chose to redeem (§35.2)
+  redeemPoints?: number;
+  // Set when a sales rep places the order for an assigned customer (§31).
+  // The rep is the actual actor; attribution goes to them (§33).
+  repUserId?: string;
 }
 
 function addressSnapshot(address: {
@@ -80,6 +93,12 @@ export async function placeOrder(
   if (org.status !== "ACTIVE") {
     throw new CheckoutError("Your account is suspended from ordering.");
   }
+  if (input.repUserId && org.repOrderApproval === "MANUAL") {
+    throw new CheckoutError(
+      "This customer requires manual approval — send a quote for the customer to review and check out.",
+    );
+  }
+  const salesRepId = input.repUserId ?? org.assignedSalesRepId ?? null;
   if (!termsAccepted) {
     throw new CheckoutError(
       "Terms must be accepted before your first order.",
@@ -162,7 +181,10 @@ export async function placeOrder(
     cart.items.map((item) => ({ skuId: item.skuId, quantity: item.quantity })),
   );
   const subtotal = new Prisma.Decimal(pricing.subtotal);
-  const total = subtotal; // shipping 0 in Phase 1; tax arrives with tax config
+  const loyaltyConfig = await getLoyaltyConfig(tenantId);
+  const requestedPoints = new Prisma.Decimal(
+    Math.max(0, input.redeemPoints ?? 0).toFixed(2),
+  );
 
   // Expand inventory needs: bundles reserve their components (§16)
   const needs = new Map<string, number>();
@@ -181,12 +203,29 @@ export async function placeOrder(
     }
   }
 
-  // TX1 — reserve inventory + apply store credit + create the pending order
+  // TX1 — reserve inventory + redeem loyalty + apply store credit + create
+  // the pending order
   const created = await prisma.$transaction(async (tx) => {
-    // Store credit auto-applies before the external payment method (§25).
-    // lockedBalance takes the org row lock, serializing concurrent checkouts
-    // for the same organization so credit cannot be double-spent.
+    // lockedBalance takes the customer-org row lock, serializing concurrent
+    // checkouts so neither store credit nor loyalty can be double-spent.
     const creditBalance = await lockedBalance(tx, tenantId, customerOrgId);
+
+    // Loyalty redemption applies first (§71), then store credit (§25).
+    const loyalty = loyaltyConfig.enabled
+      ? await consumeForRedemption(tx, {
+          tenantId,
+          customerOrgId,
+          orderId: null,
+          requestedPoints,
+          redemptionRate: loyaltyConfig.redemptionRate,
+          maxDiscount: subtotal,
+        })
+      : {
+          points: new Prisma.Decimal(0),
+          discount: new Prisma.Decimal(0),
+          redeemEntryId: null,
+        };
+    const total = subtotal.sub(loyalty.discount);
     const creditApplied = Prisma.Decimal.min(creditBalance, total);
 
     const needIds = [...needs.keys()];
@@ -238,6 +277,10 @@ export async function placeOrder(
         billingAddress: addressSnapshot(billingAddress),
         subtotal,
         creditApplied,
+        loyaltyPointsRedeemed: loyalty.points,
+        loyaltyDiscount: loyalty.discount,
+        salesRepId,
+        repEntered: Boolean(input.repUserId),
         total,
         freeShipping: pricing.freeShipping,
         items: {
@@ -267,6 +310,13 @@ export async function placeOrder(
           reason: "ORDER" as const,
           orderId: order.id,
         })),
+      });
+    }
+
+    if (loyalty.redeemEntryId) {
+      await tx.loyaltyLedger.update({
+        where: { id: loyalty.redeemEntryId },
+        data: { orderId: order.id },
       });
     }
 
@@ -319,6 +369,8 @@ export async function placeOrder(
       paymentId: payment.id,
       chargeAmount,
       creditApplied,
+      total,
+      loyaltyRedeemed: loyalty.points,
     };
   });
 
@@ -349,6 +401,9 @@ export async function placeOrder(
           note: `Payment failed for order #${created.order.orderNumber}`,
           balanceBefore: balance,
         });
+      }
+      if (created.loyaltyRedeemed.gt(0)) {
+        await restoreRedemption(tx, tenantId, created.order.id);
       }
       for (const [skuId, needed] of needs) {
         await tx.productSKU.update({
@@ -398,7 +453,10 @@ export async function placeOrder(
     );
   }
 
-  // TX2 (success) — capture + RECEIVED
+  // TX2 (success) — capture + RECEIVED + loyalty earn (§35)
+  const accelerators = loyaltyConfig.enabled
+    ? await activeAccelerators(tenantId)
+    : [];
   await prisma.$transaction(async (tx) => {
     await tx.payment.update({
       where: { id: created.paymentId },
@@ -411,6 +469,24 @@ export async function placeOrder(
         statusHistory: { create: { status: "RECEIVED" } },
       },
     });
+    if (loyaltyConfig.enabled) {
+      const earnPoints = computeEarnPoints({
+        lines: pricing.lines.map((line) => ({
+          ...line,
+          familyId: skuById.get(line.skuId)?.familyId ?? null,
+        })),
+        pointsPerDollar: loyaltyConfig.pointsPerDollar,
+        loyaltyDiscount: created.order.loyaltyDiscount,
+        accelerators,
+      });
+      await recordEarn(tx, {
+        tenantId,
+        customerOrgId,
+        orderId: created.order.id,
+        orderNumber: created.order.orderNumber,
+        points: earnPoints,
+      });
+    }
     await audit(
       {
         tenantId,
@@ -420,7 +496,7 @@ export async function placeOrder(
         entityId: created.order.id,
         newValue: {
           transactionId: charge.transactionId,
-          amount: total.toString(),
+          amount: created.total.toString(),
         },
       },
       tx,
@@ -432,7 +508,7 @@ export async function placeOrder(
     await sendMail({
       to: user.email,
       subject: `Order #${created.order.orderNumber} confirmed`,
-      text: `Thanks — your order #${created.order.orderNumber} for $${total.toFixed(2)} has been received.`,
+      text: `Thanks — your order #${created.order.orderNumber} for $${created.total.toFixed(2)} has been received.`,
       tenantId,
     });
   }

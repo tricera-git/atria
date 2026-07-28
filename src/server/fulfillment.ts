@@ -6,6 +6,7 @@ import { getPaymentGateway } from "@/server/payments";
 import {
   grantStoreCredit,
 } from "@/server/store-credit";
+import { reverseEarnForRefund } from "@/server/loyalty";
 import type { ReturnResolution } from "@/generated/prisma/client";
 
 // Fulfillment (codex §45, §55–57): split shipments with lot assignment,
@@ -287,6 +288,13 @@ export async function issueRefund(input: {
     );
   });
 
+  // Refunds reverse associated earned loyalty points (§35)
+  await reverseEarnForRefund({
+    tenantId: input.tenantId,
+    orderId: input.orderId,
+    refundedAmount: amount,
+  });
+
   const order = await prisma.order.findFirst({
     where: { id: input.orderId },
     include: { placedBy: true },
@@ -505,6 +513,11 @@ export async function completeCancellation(input: {
       note: `Cancellation of order #${order.orderNumber}`,
       actorUserId: input.actorUserId,
     });
+    await reverseEarnForRefund({
+      tenantId: input.tenantId,
+      orderId: order.id,
+      refundedAmount: chargedAmount,
+    });
   }
   if (order.creditApplied.gt(0)) {
     await grantStoreCredit({
@@ -684,6 +697,11 @@ export async function completeReturn(input: {
       orderId: returnRequest.orderId,
       note: `Return RMA-${returnRequest.rmaNumber}`,
       actorUserId: input.actorUserId,
+    });
+    await reverseEarnForRefund({
+      tenantId: input.tenantId,
+      orderId: returnRequest.orderId,
+      refundedAmount: value,
     });
   }
 

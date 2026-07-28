@@ -20,6 +20,7 @@ import {
   upsertLot,
 } from "@/server/catalog";
 import { setTierPrice } from "@/server/pricing-admin";
+import { prisma } from "@/lib/prisma";
 import type { StaffContext } from "@/server/context";
 import type { LotStatus, ProductStatus } from "@/generated/prisma/client";
 
@@ -335,4 +336,53 @@ export async function removeImageAction(formData: FormData): Promise<void> {
     if (isRedirect(error)) throw error;
     errorRedirect(returnTo, error);
   }
+}
+
+export async function addComplementaryAction(
+  formData: FormData,
+): Promise<void> {
+  const ctx = await requireTenantStaff("catalog:manage");
+  const familyId = String(formData.get("familyId") ?? "");
+  try {
+    const recommendedFamilyId = String(
+      formData.get("recommendedFamilyId") ?? "",
+    );
+    if (!recommendedFamilyId || recommendedFamilyId === familyId) {
+      throw new Error("Pick a different family to recommend.");
+    }
+    const [family, recommended] = await Promise.all([
+      prisma.productFamily.findFirst({
+        where: { id: familyId, tenantId: ctx.tenant.id },
+      }),
+      prisma.productFamily.findFirst({
+        where: { id: recommendedFamilyId, tenantId: ctx.tenant.id },
+      }),
+    ]);
+    if (!family || !recommended) throw new Error("Family not found.");
+    await prisma.complementaryProduct.upsert({
+      where: {
+        familyId_recommendedFamilyId: { familyId, recommendedFamilyId },
+      },
+      update: {},
+      create: { tenantId: ctx.tenant.id, familyId, recommendedFamilyId },
+    });
+    revalidatePath(`/admin/catalog/${familyId}`);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(`/admin/catalog/${familyId}`, error);
+  }
+}
+
+export async function removeComplementaryAction(
+  formData: FormData,
+): Promise<void> {
+  const ctx = await requireTenantStaff("catalog:manage");
+  const familyId = String(formData.get("familyId") ?? "");
+  await prisma.complementaryProduct.deleteMany({
+    where: {
+      id: String(formData.get("linkId") ?? ""),
+      tenantId: ctx.tenant.id,
+    },
+  });
+  revalidatePath(`/admin/catalog/${familyId}`);
 }

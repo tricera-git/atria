@@ -12,7 +12,13 @@ import {
 } from "@/server/applications";
 import { setOrganizationStatus } from "@/server/customers";
 import { createInvitation } from "@/server/invitations";
-import type { CustomerRoleType } from "@/generated/prisma/client";
+import { reviewTaxCertificate } from "@/server/tax-exemption";
+import { prisma } from "@/lib/prisma";
+import { audit } from "@/server/audit";
+import type {
+  CustomerRoleType,
+  RepApprovalMode,
+} from "@/generated/prisma/client";
 
 function isRedirect(error: unknown): boolean {
   return (
@@ -148,6 +154,72 @@ export async function inviteUserToOrgAction(
       customerOrgId: orgId,
       role: String(formData.get("role") ?? "PURCHASER") as CustomerRoleType,
       baseUrl: `${protocol}://${host}`,
+    });
+    revalidatePath(`/admin/customers/${orgId}`);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(`/admin/customers/${orgId}`, error);
+  }
+}
+
+export async function reviewTaxCertificateAction(
+  formData: FormData,
+): Promise<void> {
+  const ctx = await requireTenantStaff("customers:manage");
+  const orgId = String(formData.get("customerOrgId") ?? "");
+  try {
+    await reviewTaxCertificate({
+      tenantId: ctx.tenant.id,
+      certificateId: String(formData.get("certificateId") ?? ""),
+      approve: formData.get("approve") === "true",
+      note: String(formData.get("note") ?? ""),
+      actorUserId: ctx.user.id,
+    });
+    revalidatePath(`/admin/customers/${orgId}`);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(`/admin/customers/${orgId}`, error);
+  }
+}
+
+export async function setSalesRepAction(formData: FormData): Promise<void> {
+  const ctx = await requireTenantStaff("customers:manage");
+  const orgId = String(formData.get("customerOrgId") ?? "");
+  try {
+    const org = await prisma.customerOrganization.findFirst({
+      where: { id: orgId, tenantId: ctx.tenant.id },
+    });
+    if (!org) throw new Error("Customer not found.");
+    const repUserId = String(formData.get("salesRepId") ?? "") || null;
+    if (repUserId) {
+      const membership = await prisma.tenantStaffMembership.findFirst({
+        where: { tenantId: ctx.tenant.id, userId: repUserId, status: "ACTIVE" },
+      });
+      if (!membership) throw new Error("Rep must be an active staff member.");
+    }
+    const repOrderApproval = String(
+      formData.get("repOrderApproval") ?? "AUTOMATIC",
+    ) as RepApprovalMode;
+    await prisma.$transaction(async (tx) => {
+      await tx.customerOrganization.update({
+        where: { id: org.id },
+        data: { assignedSalesRepId: repUserId, repOrderApproval },
+      });
+      await audit(
+        {
+          tenantId: ctx.tenant.id,
+          actorUserId: ctx.user.id,
+          action: "customer.sales_rep_assigned",
+          entityType: "CustomerOrganization",
+          entityId: org.id,
+          oldValue: {
+            salesRepId: org.assignedSalesRepId,
+            repOrderApproval: org.repOrderApproval,
+          },
+          newValue: { salesRepId: repUserId, repOrderApproval },
+        },
+        tx,
+      );
     });
     revalidatePath(`/admin/customers/${orgId}`);
   } catch (error) {
