@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requirePlatformAdmin } from "@/server/context";
@@ -9,6 +10,9 @@ import {
   setTenantStatus,
 } from "@/server/tenants";
 import { addStaffMember } from "@/server/staff";
+import { mintLoginToken } from "@/server/auth/login";
+import { tenantBaseUrl } from "@/server/tenant-links";
+import { audit } from "@/server/audit";
 import { prisma } from "@/lib/prisma";
 
 function errorRedirect(path: string, error: unknown): never {
@@ -76,6 +80,38 @@ export async function bootstrapStaffAction(formData: FormData): Promise<void> {
     if (isRedirect(error)) throw error;
     errorRedirect(`/platform/tenants/${tenantId}`, error);
   }
+}
+
+// Explicit, audited login-as (codex §4.1): the platform admin gets a
+// single-use, short-lived sign-in token for the target staff user and is
+// handed off to the tenant's own host. The resulting session belongs to the
+// target user, so their existing session is terminated and they are notified
+// (one-session-per-user). Both the handoff and the login are audited.
+export async function loginAsStaffAction(formData: FormData): Promise<void> {
+  const { user: actor } = await requirePlatformAdmin();
+  const membershipId = String(formData.get("membershipId") ?? "");
+  const membership = await prisma.tenantStaffMembership.findUnique({
+    where: { id: membershipId },
+    include: { user: true, tenant: { include: { domains: true } } },
+  });
+  if (!membership || membership.status !== "ACTIVE") {
+    errorRedirect(`/platform/tenants`, new Error("Staff member not found."));
+  }
+  await audit({
+    tenantId: membership.tenantId,
+    actorUserId: actor.id,
+    action: "platform.login_as_staff",
+    entityType: "User",
+    entityId: membership.userId,
+    metadata: { email: membership.user.email, tenant: membership.tenant.slug },
+  });
+  const token = await mintLoginToken(membership.userId, 2 * 60 * 1000);
+  const headerStore = await headers();
+  const base = tenantBaseUrl(
+    membership.tenant,
+    headerStore.get("host") ?? "localhost:3000",
+  );
+  redirect(`${base}/auth/magic?token=${token}`);
 }
 
 // Next.js signals redirect() by throwing; don't swallow it in catch blocks.

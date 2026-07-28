@@ -7,11 +7,16 @@ import {
   StatusBadge,
   buttonClass,
   inputClass,
+  secondaryButtonClass,
   tableClass,
   tdClass,
   thClass,
 } from "@/components/ui";
-import { addDomainAction, bootstrapStaffAction } from "../actions";
+import {
+  addDomainAction,
+  bootstrapStaffAction,
+  loginAsStaffAction,
+} from "../actions";
 
 export default async function TenantDetailPage({
   params,
@@ -75,6 +80,7 @@ export default async function TenantDetailPage({
               <th className={thClass}>Email</th>
               <th className={thClass}>Role</th>
               <th className={thClass}>Status</th>
+              <th className={thClass}></th>
             </tr>
           </thead>
           <tbody>
@@ -86,11 +92,28 @@ export default async function TenantDetailPage({
                 <td className={tdClass}>
                   <StatusBadge status={membership.status} />
                 </td>
+                <td className={tdClass}>
+                  {membership.status === "ACTIVE" ? (
+                    <form action={loginAsStaffAction}>
+                      <input
+                        type="hidden"
+                        name="membershipId"
+                        value={membership.id}
+                      />
+                      <button
+                        className={secondaryButtonClass}
+                        title="Signs you in as this user on the tenant site. Audited; ends the user's current session."
+                      >
+                        Log in as
+                      </button>
+                    </form>
+                  ) : null}
+                </td>
               </tr>
             ))}
             {tenant.staffMemberships.length === 0 ? (
               <tr>
-                <td className={`${tdClass} text-slate-500`} colSpan={4}>
+                <td className={`${tdClass} text-slate-500`} colSpan={5}>
                   No staff yet — bootstrap a Super Admin below.
                 </td>
               </tr>

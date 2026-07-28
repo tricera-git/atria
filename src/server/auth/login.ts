@@ -12,6 +12,23 @@ import type { User } from "@/generated/prisma/client";
 
 const MAGIC_LINK_TTL_MS = 15 * 60 * 1000;
 
+// Mints a single-use login token for a user (magic links, admin login-as
+// handoffs). Only the hash is stored; the raw token goes into a URL once.
+export async function mintLoginToken(
+  userId: string,
+  ttlMs: number = MAGIC_LINK_TTL_MS,
+): Promise<string> {
+  const token = generateToken();
+  await prisma.magicLinkToken.create({
+    data: {
+      userId,
+      tokenHash: hashToken(token),
+      expiresAt: new Date(Date.now() + ttlMs),
+    },
+  });
+  return token;
+}
+
 export type LoginResult =
   | { ok: true; token: string; user: User }
   | { ok: false; error: "invalid_credentials" };
@@ -87,14 +104,7 @@ export async function requestMagicLink(
   });
   if (!user || user.status !== "ACTIVE") return;
 
-  const token = generateToken();
-  await prisma.magicLinkToken.create({
-    data: {
-      userId: user.id,
-      tokenHash: hashToken(token),
-      expiresAt: new Date(Date.now() + MAGIC_LINK_TTL_MS),
-    },
-  });
+  const token = await mintLoginToken(user.id);
   await sendMail({
     to: user.email,
     subject: "Your sign-in link",

@@ -83,16 +83,23 @@ export async function getCurrentSession(): Promise<{
   return validateSessionToken(token);
 }
 
-// Cookie writes are only legal in server actions and route handlers.
-export async function setSessionCookie(token: string): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE, token, {
+export function sessionCookieOptions() {
+  return {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: "lax" as const,
     path: "/",
     maxAge: SESSION_TTL_MS / 1000,
-  });
+  };
+}
+
+// Cookie writes are only legal in server actions and route handlers. Route
+// handlers that return their own redirect response should instead set the
+// cookie directly on that response (response.cookies.set) — a store write is
+// not reliably merged onto a custom response.
+export async function setSessionCookie(token: string): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE, token, sessionCookieOptions());
 }
 
 export async function clearSessionCookie(): Promise<void> {

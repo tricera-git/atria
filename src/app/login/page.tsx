@@ -4,6 +4,48 @@ import { getActiveTenant } from "@/server/tenant-context";
 import { buttonClass, inputClass, ErrorNotice } from "@/components/ui";
 import { destinationForUser, magicLinkAction, passwordLoginAction } from "./actions";
 
+// Seeded development accounts (prisma/seed.ts). Rendered only outside
+// production, and only for the context the current host serves.
+const DEV_PASSWORD = "Welcome1234!!";
+const DEV_ACCOUNTS = {
+  platform: [
+    { label: "Platform Super Admin", email: "cfisk@tricera.io" },
+  ],
+  tenant: [
+    { label: "Super Admin", email: "admin@fyfmedical.com" },
+    { label: "Operations", email: "ops@fyfmedical.com" },
+    { label: "Sales", email: "sarah@fyfmedical.com" },
+    { label: "Accounting", email: "accounting@fyfmedical.com" },
+  ],
+};
+
+function DevCredentials({ context }: { context: "platform" | "tenant" }) {
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-700">
+        Dev accounts — one-click sign in
+      </p>
+      <div className="space-y-1.5">
+        {DEV_ACCOUNTS[context].map((account) => (
+          <a
+            key={account.email}
+            href={`/dev/login?email=${encodeURIComponent(account.email)}`}
+            className="flex w-full items-baseline justify-between gap-2 rounded-md border border-amber-200 bg-white px-3 py-1.5 text-left text-sm hover:bg-amber-100"
+          >
+            <span className="font-medium text-slate-800">{account.label}</span>
+            <span className="truncate text-xs text-slate-500">
+              {account.email}
+            </span>
+          </a>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-amber-700/70">
+        Password for all dev accounts: <code>{DEV_PASSWORD}</code>
+      </p>
+    </div>
+  );
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -16,6 +58,7 @@ export default async function LoginPage({
   const tenant = await getActiveTenant();
   const title =
     tenant?.branding?.storefrontName ?? tenant?.name ?? "Gatehouse";
+  const showDevAccounts = process.env.NODE_ENV !== "production";
 
   return (
     <main className="flex flex-1 items-center justify-center p-6">
@@ -90,6 +133,10 @@ export default async function LoginPage({
             Email me a sign-in link
           </button>
         </form>
+
+        {showDevAccounts ? (
+          <DevCredentials context={tenant ? "tenant" : "platform"} />
+        ) : null}
       </div>
     </main>
   );
