@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Global identity ─────────────────────────────────────────────────────────
+// A User is a global identity. Email is unique platform-wide; the same person
+// may hold platform membership, staff memberships in many tenants, and (Phase B)
+// customer organization memberships — never duplicate the identity per tenant.
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  name         String
+  passwordHash String?
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  sessions           UserSession[]
+  magicLinkTokens    MagicLinkToken[]
+  platformMembership PlatformMembership?
+  staffMemberships   TenantStaffMembership[]
+  auditEntries       AuditLog[]              @relation("AuditActor")
+
+  @@map("users")
+}
+
+// Sessions are opaque random tokens; only the SHA-256 hash is stored.
+// One-session-per-user: login revokes all other active sessions for the user.
+model UserSession {
+  id            String    @id @default(cuid())
+  userId        String
+  tokenHash     String    @unique
+  createdAt     DateTime  @default(now())
+  expiresAt     DateTime
+  lastSeenAt    DateTime  @default(now())
+  ipAddress     String?
+  userAgent     String?
+  revokedAt     DateTime?
+  revokedReason String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+model MagicLinkToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("magic_link_tokens")
+}
+
+// ─── Tenants ─────────────────────────────────────────────────────────────────
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model Tenant {
+  id        String       @id @default(cuid())
+  slug      String       @unique
+  name      String
+  status    TenantStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  branding         TenantBranding?
+  domains          TenantDomain[]
+  roles            StaffRole[]
+  staffMemberships TenantStaffMembership[]
+  auditLogs        AuditLog[]
+
+  @@map("tenants")
+}
+
+model TenantDomain {
+  id         String    @id @default(cuid())
+  tenantId   String
+  domain     String    @unique
+  isPrimary  Boolean   @default(false)
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("tenant_domains")
+}
+
+model TenantBranding {
+  tenantId       String  @id
+  storefrontName String?
+  logoUrl        String?
+  faviconUrl     String?
+  primaryColor   String?
+  accentColor    String?
+  supportEmail   String?
+  supportPhone   String?
+  legalFooter    String?
+  emailFrom      String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_branding")
+}
+
+// ─── Tenant staff, roles, permissions ────────────────────────────────────────
+// Roles are per-tenant templates holding granular permission keys (see
+// src/lib/permissions.ts for the registry). Individual staff users can have
+// per-user grant/revoke overrides on top of their role.
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model StaffRole {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  // Granular permission keys, e.g. "pricing:control", "staff:manage"
+  permissions String[]
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberships TenantStaffMembership[]
+
+  @@unique([tenantId, name])
+  @@map("staff_roles")
+}
+
+model TenantStaffMembership {
+  id       String           @id @default(cuid())
+  tenantId String
+  userId   String
+  roleId   String
+  status   MembershipStatus @default(ACTIVE)
+  // Per-user overrides applied on top of the role's permissions
+  permissionGrants  String[]
+  permissionRevokes String[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   StaffRole @relation(fields: [roleId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@map("tenant_staff_memberships")
+}
+
+// ─── Platform administration ─────────────────────────────────────────────────
+// Deliberately separate from tenant staff: platform operators manage tenants,
+// never inherit tenant permissions, and impersonation must be an explicit
+// audited action (future).
+
+enum PlatformRole {
+  SUPER_ADMIN
+}
+
+model PlatformMembership {
+  id        String       @id @default(cuid())
+  userId    String       @unique
+  role      PlatformRole @default(SUPER_ADMIN)
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("platform_memberships")
+}
+
+// ─── Audit log ───────────────────────────────────────────────────────────────
+// tenantId is null for platform-level events. Rows are append-only; there is
+// no update path in application code.
+
+enum AuditActorType {
+  USER
+  SYSTEM
+  API
+}
+
+model AuditLog {
+  id                 String         @id @default(cuid())
+  tenantId           String?
+  actorUserId        String?
+  actorType          AuditActorType @default(USER)
+  // Set when a staff actor is acting inside an impersonated context (future)
+  impersonatedUserId String?
+  action             String
+  entityType         String
+  entityId           String?
+  oldValue           Json?
+  newValue           Json?
+  metadata           Json?
+  createdAt          DateTime       @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actor  User?   @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

@@ -1,0 +1,127 @@
+# Gatehouse — Gated B2B Commerce Platform
+
+Multi-tenant, approval-based B2B eCommerce platform. First tenant: **FYF Medical**.
+Built per the FYF Gated Commerce Build Codex; the platform itself is
+tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
+deployment).
+
+**Status: Phase A (Foundation) complete** — identity, tenant isolation,
+roles/permissions, platform + tenant admin skeletons, audit infrastructure.
+
+## Stack
+
+- Next.js 16 (App Router, server actions) + React 19 + TypeScript + Tailwind 4
+- PostgreSQL via Prisma 7 (driver adapter `@prisma/adapter-pg`)
+- Sessions: opaque tokens (SHA-256 hashed at rest), httpOnly cookies, argon2id passwords, magic links
+- Vitest for tests
+
+## Architecture
+
+### Identity model (codex §2.2)
+
+```
+Global User (unique email, one login)
+  ├── PlatformMembership        → operates the SaaS (/platform)
+  ├── TenantStaffMembership(s)  → staff role per tenant (/admin)
+  └── CustomerMembership(s)     → Phase B
+```
+
+One person = one `User` row, reusable across tenants. Staff creation reuses an
+existing identity when the email is already registered.
+
+### Tenant resolution
+
+Tenant context derives from the request **host**, never from client input:
+
+- `<slug>.localhost:3000` → slug lookup (development)
+- any other hostname → `tenant_domains` table (custom domains, e.g. `order.fyfmedical.com`)
+- bare `localhost` → no tenant (platform admin context)
+
+`getActiveTenant()` (src/server/tenant-context.ts) memoizes this per request.
+
+### Authorization (codex §2.3)
+
+Every server action/page re-validates from the DB via guards in
+`src/server/context.ts`:
+
+- `requireUser()` — session cookie → user
+- `requirePlatformAdmin()` — platform membership; fully separate from tenant staff
+- `requireTenantStaff(permission?)` — host tenant → active membership → effective
+  permission check
+
+Effective permissions = role permissions + per-user grants − per-user revokes
+(`src/lib/permissions.ts`). Roles are per-tenant templates (Super Admin,
+Operations, Sales, Accounting) seeded on tenant creation; tenant admins can edit
+roles, create new ones, and override individual staff.
+
+### Sessions (codex §7)
+
+One active session per user: login (password or magic link) revokes all other
+sessions and emails the user (dev: logged to stdout). Tokens are 256-bit random,
+stored only as SHA-256 hashes. Magic links are single-use (atomic claim) and
+expire in 15 minutes.
+
+### Audit (codex §62)
+
+`audit()` (src/server/audit.ts) writes append-only rows, accepts a transaction
+client so audit entries commit atomically with their mutation. Platform-level
+events have `tenantId = null`; the tenant admin audit view is strictly
+tenant-scoped.
+
+## Development
+
+```bash
+# Postgres (Docker)
+docker start fyf-pg   # postgres:16 on localhost:5435, db fyf_dev
+
+cp .env.example .env  # DATABASE_URL etc.
+npm install
+npx prisma migrate dev   # apply migrations + generate client
+npm run seed             # idempotent dev seed
+npm run dev
+```
+
+- Platform admin: http://localhost:3000/platform — `cfisk@tricera.io`
+- Tenant admin: http://fyf-medical.localhost:3000/admin — `admin@fyfmedical.com`
+  (also seeded: ops@, sarah@, accounting@fyfmedical.com)
+- All dev passwords: `Welcome1234!!`
+
+```bash
+npm test            # vitest: permission resolution, host parsing, tenant isolation
+npm run typecheck
+```
+
+## Repository layout
+
+```
+prisma/
+  schema.prisma        # Phase A entities; migrations under prisma/migrations
+  seed.ts
+src/
+  lib/                 # pure helpers: permissions registry, host parsing, crypto, prisma client
+  server/              # business logic (testable, UI-free)
+    auth/              # password, session, login/magic-link
+    context.ts         # authorization guards
+    tenant-context.ts  # host → tenant resolution
+    tenants.ts staff.ts audit.ts mail.ts
+  app/
+    login/ auth/magic/ # authentication UI + routes
+    platform/          # platform admin (dashboard, tenants, audit)
+    admin/             # tenant admin (dashboard, staff, roles, settings, audit)
+tests/                 # vitest suites
+```
+
+## Conventions
+
+- Schema changes only via `prisma migrate dev --name ...` — never edit applied migrations.
+- All mutations go through `src/server/*` services: tenant-scoped lookups,
+  transactions, audit entries. UI never encodes authorization.
+- Money (later phases): `Decimal`; timestamps: `timestamptz` (Prisma `DateTime`).
+- No PHI in Phase 1 (codex §2.4). No raw card data ever (Accept.Blue tokens, Phase E).
+
+## Next phases
+
+Phase B: customer orgs/locations/memberships, applications + custom fields,
+approval, invitations, terms acceptance, account selector. Then catalog (C),
+pricing (D), commerce (E), fulfillment (F), growth (G), automation/API (H),
+reporting polish (I).
