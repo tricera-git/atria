@@ -98,7 +98,10 @@ export async function requireTenantStaff(
   if (!auth) redirect("/login");
   const ctx = await getStaffContext();
   if (!ctx) {
-    throw new ForbiddenError("You do not have staff access to this tenant.");
+    // Signed in but not staff on this tenant (e.g. a platform-only or
+    // customer account): route to the landing page, which lists where this
+    // account can actually go, instead of surfacing a raw error.
+    redirect("/?error=no_access");
   }
   if (ctx.tenant.status !== "ACTIVE") {
     throw new ForbiddenError("This tenant is currently suspended.");
