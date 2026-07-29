@@ -135,3 +135,22 @@ export async function respondToApplicationAction(
     errorRedirect("/portal/application", error);
   }
 }
+
+export async function redeemRewardAction(formData: FormData): Promise<void> {
+  const ctx = await requireCustomer("loyalty:view");
+  try {
+    const { redeemReward } = await import("@/server/loyalty-rewards");
+    const result = await redeemReward(
+      ctx.tenant.id,
+      ctx.organization.id,
+      String(formData.get("rewardId") ?? ""),
+      ctx.user.id,
+    );
+    redirect(`/portal?redeemed=${encodeURIComponent(result.name)}`);
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    const message =
+      error instanceof Error ? error.message : "Could not redeem reward.";
+    redirect(`/portal?error=${encodeURIComponent(message)}`);
+  }
+}

@@ -6,10 +6,22 @@ import { storeCreditBalance } from "@/server/store-credit";
 import { loyaltyBalance } from "@/server/loyalty";
 import { listOpenQuotes } from "@/server/quotes";
 import { CUSTOMER_ROLE_LABELS } from "@/lib/customer-permissions";
-import { Card, StatCard, StatusBadge } from "@/components/ui";
+import {
+  Card,
+  ErrorNotice,
+  StatCard,
+  StatusBadge,
+  secondaryButtonClass,
+} from "@/components/ui";
+import { redeemRewardAction } from "./actions";
 
-export default async function PortalHome() {
+export default async function PortalHome({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; redeemed?: string }>;
+}) {
   const ctx = await requireCustomer();
+  const query = await searchParams;
   const [locationCount, memberCount, termsAccepted, openApplication, tier] =
     await Promise.all([
       prisma.customerLocation.count({
@@ -35,11 +47,17 @@ export default async function PortalHome() {
   const creditBalance = ctx.can("credit:view")
     ? await storeCreditBalance(ctx.tenant.id, ctx.organization.id)
     : null;
-  const [points, openQuotes] = await Promise.all([
+  const [points, openQuotes, rewards] = await Promise.all([
     ctx.can("loyalty:view")
       ? loyaltyBalance(ctx.tenant.id, ctx.organization.id)
       : Promise.resolve(null),
     listOpenQuotes(ctx.tenant.id, ctx.organization.id),
+    ctx.can("loyalty:view")
+      ? prisma.loyaltyReward.findMany({
+          where: { tenantId: ctx.tenant.id, isActive: true },
+          orderBy: [{ sortOrder: "asc" }, { pointsCost: "asc" }],
+        })
+      : Promise.resolve([]),
   ]);
 
   return (
@@ -145,6 +163,61 @@ export default async function PortalHome() {
           }
         />
       </div>
+
+      <ErrorNotice message={query.error} />
+      {query.redeemed ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-700">
+          Reward redeemed: <strong>{query.redeemed}</strong>.
+        </div>
+      ) : null}
+
+      {rewards.length > 0 && points !== null ? (
+        <Card title="Loyalty rewards">
+          <p className="mb-4 text-[12px] text-brand-muted">
+            You have{" "}
+            <span className="tnum font-bold text-brand-blue">
+              {Number(points).toFixed(0)} points
+            </span>
+            . Redeem them for rewards below — store credit applies to your next
+            order automatically.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {rewards.map((reward) => {
+              const affordable = Number(points) >= reward.pointsCost;
+              return (
+                <div
+                  key={reward.id}
+                  className="flex flex-col justify-between rounded-xl border border-brand-line p-4"
+                >
+                  <div>
+                    <p className="text-[14px] font-semibold">{reward.name}</p>
+                    <p className="mt-0.5 text-[11px] text-brand-faint">
+                      {reward.description ??
+                        (reward.kind === "STORE_CREDIT"
+                          ? `$${Number(reward.creditValue).toFixed(2)} store credit`
+                          : reward.kind.toLowerCase().replace("_", " "))}
+                    </p>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between">
+                    <span className="tnum text-[13px] font-bold text-brand-blue">
+                      {reward.pointsCost.toLocaleString()} pts
+                    </span>
+                    <form action={redeemRewardAction}>
+                      <input type="hidden" name="rewardId" value={reward.id} />
+                      <button
+                        disabled={!affordable}
+                        className={`${secondaryButtonClass} disabled:opacity-40`}
+                      >
+                        Redeem
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }

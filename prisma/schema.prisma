@@ -147,6 +147,8 @@ model Tenant {
   emailSenderConfig     EmailSenderConfig?
   commissionEntries     CommissionEntry[]
   commissionBatches     CommissionPayoutBatch[]
+  loyaltyRewards        LoyaltyReward[]
+  rewardRedemptions     LoyaltyRewardRedemption[]
 
   // Default sales commission rate (%) for rep-attributed orders
   defaultCommissionRatePct Decimal @default(5.00) @db.Decimal(5, 2)
@@ -1984,4 +1986,58 @@ model CommissionPayoutBatch {
 
   @@index([tenantId, processedAt])
   @@map("commission_payout_batches")
+}
+
+// ─── Loyalty reward catalog (design screen 17) ──────────────────────────────
+// Redeemable rewards priced in points. STORE_CREDIT rewards self-serve into
+// the store-credit ledger; other kinds create a redemption request that staff
+// fulfill (and that automations can react to via loyalty.redeemed).
+
+enum RewardKind {
+  STORE_CREDIT
+  FREE_SHIPPING
+  CUSTOM
+}
+
+model LoyaltyReward {
+  id          String     @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  pointsCost  Int
+  kind        RewardKind @default(STORE_CREDIT)
+  // Dollar value for STORE_CREDIT rewards
+  creditValue Decimal?   @db.Decimal(12, 2)
+  isActive    Boolean    @default(true)
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+
+  tenant      Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  redemptions LoyaltyRewardRedemption[]
+
+  @@index([tenantId, isActive])
+  @@map("loyalty_rewards")
+}
+
+enum RewardRedemptionStatus {
+  REQUESTED
+  FULFILLED
+}
+
+model LoyaltyRewardRedemption {
+  id            String                 @id @default(cuid())
+  tenantId      String
+  rewardId      String
+  customerOrgId String
+  userId        String
+  points        Int
+  status        RewardRedemptionStatus @default(REQUESTED)
+  createdAt     DateTime               @default(now())
+  fulfilledAt   DateTime?
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  reward LoyaltyReward @relation(fields: [rewardId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("loyalty_reward_redemptions")
 }

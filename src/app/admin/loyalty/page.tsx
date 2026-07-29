@@ -13,8 +13,11 @@ import {
 } from "@/components/ui";
 import {
   createAcceleratorAction,
+  createRewardAction,
+  fulfillRedemptionAction,
   runLoyaltyExpiryAction,
   toggleAcceleratorAction,
+  toggleRewardAction,
   updateLoyaltyConfigAction,
 } from "./actions";
 
@@ -25,7 +28,7 @@ export default async function LoyaltyAdminPage({
 }) {
   const ctx = await requireTenantStaff("loyalty:manage");
   const params = await searchParams;
-  const [config, accelerators, skus, families, recentLedger] =
+  const [config, accelerators, skus, families, recentLedger, rewards, redemptions] =
     await Promise.all([
       getLoyaltyConfig(ctx.tenant.id),
       prisma.loyaltyAccelerator.findMany({
@@ -47,7 +50,23 @@ export default async function LoyaltyAdminPage({
         orderBy: { createdAt: "desc" },
         take: 20,
       }),
+      prisma.loyaltyReward.findMany({
+        where: { tenantId: ctx.tenant.id },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      }),
+      prisma.loyaltyRewardRedemption.findMany({
+        where: { tenantId: ctx.tenant.id, status: "REQUESTED" },
+        include: { reward: true },
+        orderBy: { createdAt: "asc" },
+      }),
     ]);
+  const redemptionOrgs = redemptions.length
+    ? await prisma.customerOrganization.findMany({
+        where: { id: { in: redemptions.map((r) => r.customerOrgId) } },
+        select: { id: true, legalName: true },
+      })
+    : [];
+  const orgNameById = new Map(redemptionOrgs.map((o) => [o.id, o.legalName]));
 
   return (
     <div className="space-y-6">
@@ -215,6 +234,117 @@ export default async function LoyaltyAdminPage({
           <button className={`${buttonClass} self-end`}>Add accelerator</button>
         </form>
       </Card>
+
+      <Card title="Reward catalog">
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          {rewards.map((reward) => (
+            <div
+              key={reward.id}
+              className={`flex items-center justify-between gap-3 rounded-xl border border-brand-line p-4 ${reward.isActive ? "" : "opacity-50"}`}
+            >
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold">{reward.name}</p>
+                <p className="text-[11px] text-brand-faint">
+                  {reward.description ??
+                    (reward.kind === "STORE_CREDIT"
+                      ? `$${Number(reward.creditValue).toFixed(2)} store credit`
+                      : reward.kind.toLowerCase().replace("_", " "))}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="tnum text-[14px] font-bold text-brand-blue">
+                  {reward.pointsCost.toLocaleString()} pts
+                </p>
+                <form action={toggleRewardAction}>
+                  <input type="hidden" name="rewardId" value={reward.id} />
+                  <input
+                    type="hidden"
+                    name="isActive"
+                    value={reward.isActive ? "false" : "true"}
+                  />
+                  <button className="text-[10px] font-semibold uppercase tracking-wider text-brand-muted underline">
+                    {reward.isActive ? "Active" : "Enable"}
+                  </button>
+                </form>
+              </div>
+            </div>
+          ))}
+          {rewards.length === 0 ? (
+            <p className="text-[13px] text-brand-muted sm:col-span-2">
+              No rewards yet — add one below.
+            </p>
+          ) : null}
+        </div>
+        <form
+          action={createRewardAction}
+          className="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-brand-line p-4"
+        >
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
+            Reward name
+            <input name="name" required className={`${inputClass} mt-1 w-44`} />
+          </label>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
+            Points cost
+            <input
+              name="pointsCost"
+              type="number"
+              min="1"
+              required
+              className={`${inputClass} mt-1 w-28`}
+            />
+          </label>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
+            Kind
+            <select
+              name="kind"
+              className="mt-1 block w-40 rounded-md border border-brand-line px-2 py-2 text-[13px]"
+            >
+              <option value="STORE_CREDIT">Store credit</option>
+              <option value="FREE_SHIPPING">Free shipping</option>
+              <option value="CUSTOM">Custom</option>
+            </select>
+          </label>
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
+            Credit value $ (store credit)
+            <input
+              name="creditValue"
+              type="number"
+              step="0.01"
+              min="0"
+              className={`${inputClass} mt-1 w-28`}
+            />
+          </label>
+          <button className={buttonClass}>Add reward</button>
+        </form>
+      </Card>
+
+      {redemptions.length ? (
+        <Card title="Redemption requests">
+          <ul className="space-y-2">
+            {redemptions.map((redemption) => (
+              <li
+                key={redemption.id}
+                className="flex items-center justify-between gap-3 text-[13px]"
+              >
+                <span>
+                  <span className="font-semibold">
+                    {orgNameById.get(redemption.customerOrgId) ?? "—"}
+                  </span>{" "}
+                  redeemed <span className="font-medium">{redemption.reward.name}</span>{" "}
+                  ({redemption.points.toLocaleString()} pts) ·{" "}
+                  <span className="text-brand-faint">
+                    {redemption.createdAt.toISOString().slice(0, 10)}
+                  </span>
+                </span>
+                <form action={fulfillRedemptionAction}>
+                  <input type="hidden" name="redemptionId" value={redemption.id} />
+                  <button className={secondaryButtonClass}>Mark fulfilled</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       <Card title="Recent ledger activity">
         <ul className="space-y-1 text-xs text-slate-600">
