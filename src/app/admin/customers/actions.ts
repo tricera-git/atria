@@ -162,6 +162,60 @@ export async function inviteUserToOrgAction(
   }
 }
 
+// Tags are free-form labels used by automation conditions ("Customer Tag = VIP").
+export async function addCustomerTagAction(formData: FormData): Promise<void> {
+  const ctx = await requireTenantStaff("customers:manage");
+  const orgId = String(formData.get("orgId") ?? "");
+  const tag = String(formData.get("tag") ?? "").trim();
+  if (!tag) return;
+  const org = await prisma.customerOrganization.findFirst({
+    where: { id: orgId, tenantId: ctx.tenant.id },
+  });
+  if (!org) return;
+  const tags = Array.isArray(org.tags) ? (org.tags as string[]) : [];
+  if (!tags.includes(tag)) {
+    await prisma.customerOrganization.update({
+      where: { id: org.id },
+      data: { tags: [...tags, tag] },
+    });
+    await audit({
+      tenantId: ctx.tenant.id,
+      actorUserId: ctx.user.id,
+      action: "customer.tag_added",
+      entityType: "CustomerOrganization",
+      entityId: org.id,
+      newValue: { tag },
+    });
+  }
+  revalidatePath(`/admin/customers/${orgId}`);
+}
+
+export async function removeCustomerTagAction(
+  formData: FormData,
+): Promise<void> {
+  const ctx = await requireTenantStaff("customers:manage");
+  const orgId = String(formData.get("orgId") ?? "");
+  const tag = String(formData.get("tag") ?? "");
+  const org = await prisma.customerOrganization.findFirst({
+    where: { id: orgId, tenantId: ctx.tenant.id },
+  });
+  if (!org) return;
+  const tags = Array.isArray(org.tags) ? (org.tags as string[]) : [];
+  await prisma.customerOrganization.update({
+    where: { id: org.id },
+    data: { tags: tags.filter((entry) => entry !== tag) },
+  });
+  await audit({
+    tenantId: ctx.tenant.id,
+    actorUserId: ctx.user.id,
+    action: "customer.tag_removed",
+    entityType: "CustomerOrganization",
+    entityId: org.id,
+    oldValue: { tag },
+  });
+  revalidatePath(`/admin/customers/${orgId}`);
+}
+
 export async function reviewTaxCertificateAction(
   formData: FormData,
 ): Promise<void> {

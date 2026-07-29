@@ -16,7 +16,9 @@ import {
   thClass,
 } from "@/components/ui";
 import {
+  addCustomerTagAction,
   inviteUserToOrgAction,
+  removeCustomerTagAction,
   reviewTaxCertificateAction,
   setCustomerStatusAction,
   setSalesRepAction,
@@ -25,6 +27,7 @@ import { assignTierAction } from "../../pricing/actions";
 import { grantCreditAction } from "../../orders/actions";
 import { storeCreditBalance } from "@/server/store-credit";
 import { customerHealth } from "@/server/customer-health";
+import { loyaltyBalance } from "@/server/loyalty";
 
 export default async function CustomerDetailPage({
   params,
@@ -67,45 +70,163 @@ export default async function CustomerDetailPage({
         take: 20,
       }),
     ]);
-  const [health, taxCertificates, staffMembers] = await Promise.all([
-    customerHealth(ctx.tenant.id, org.id),
-    prisma.taxExemptionCertificate.findMany({
-      where: { customerOrgId: org.id },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.tenantStaffMembership.findMany({
-      where: { tenantId: ctx.tenant.id, status: "ACTIVE" },
-      include: { user: true },
-      orderBy: { createdAt: "asc" },
-    }),
-  ]);
+  const [health, taxCertificates, staffMembers, salesAgg, pointsBalance] =
+    await Promise.all([
+      customerHealth(ctx.tenant.id, org.id),
+      prisma.taxExemptionCertificate.findMany({
+        where: { customerOrgId: org.id },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.tenantStaffMembership.findMany({
+        where: { tenantId: ctx.tenant.id, status: "ACTIVE" },
+        include: { user: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.order.aggregate({
+        where: {
+          tenantId: ctx.tenant.id,
+          customerOrgId: org.id,
+          status: { in: ["RECEIVED", "SHIPPED", "DELIVERED"] },
+        },
+        _sum: { total: true },
+        _count: true,
+      }),
+      loyaltyBalance(ctx.tenant.id, org.id),
+    ]);
+  const lifetimeValue = Number(salesAgg._sum.total ?? 0);
+  const avgOrder = salesAgg._count > 0 ? lifetimeValue / salesAgg._count : 0;
+  const tags = Array.isArray(org.tags) ? (org.tags as string[]) : [];
+  const rep = org.assignedSalesRepId
+    ? staffMembers.find((m) => m.userId === org.assignedSalesRepId)
+    : null;
+  const initials = org.legalName
+    .split(/\s+/)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
   const canControlPricing = ctx.can("pricing:control");
   const canManageCredit = ctx.can("store_credit:manage");
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-bold tracking-tight">{org.legalName}</h1>
-        <StatusBadge status={org.status} />
-        {canManage ? (
-          <div className="flex gap-2">
-            {org.status !== "ACTIVE" ? (
-              <form action={setCustomerStatusAction}>
-                <input type="hidden" name="orgId" value={org.id} />
-                <input type="hidden" name="status" value="ACTIVE" />
-                <button className={secondaryButtonClass}>Activate</button>
-              </form>
-            ) : null}
-            {org.status !== "SUSPENDED" ? (
-              <form action={setCustomerStatusAction}>
-                <input type="hidden" name="orgId" value={org.id} />
-                <input type="hidden" name="status" value="SUSPENDED" />
-                <button className={secondaryButtonClass}>Suspend</button>
-              </form>
+      {/* Identity hero (design screen 2): avatar, name, status, rep + stat row */}
+      <section className="flex flex-col gap-5 rounded-xl border border-brand-line bg-white p-6 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex items-center gap-4">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-bg text-[16px] font-bold text-brand-muted">
+            {initials}
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[22px] font-bold tracking-tight">
+                {org.legalName}
+              </h1>
+              <StatusBadge status={org.status} />
+            </div>
+            <p className="mt-0.5 text-[12px] text-brand-muted">
+              {[
+                org.businessType,
+                rep ? `${rep.user.name} (Sales)` : null,
+                org.dba ? `dba ${org.dba}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "—"}
+            </p>
+            {canManage ? (
+              <div className="mt-2 flex gap-2">
+                {org.status !== "ACTIVE" ? (
+                  <form action={setCustomerStatusAction}>
+                    <input type="hidden" name="orgId" value={org.id} />
+                    <input type="hidden" name="status" value="ACTIVE" />
+                    <button className="text-[12px] text-brand-muted underline hover:text-brand-ink">
+                      Activate
+                    </button>
+                  </form>
+                ) : null}
+                {org.status !== "SUSPENDED" ? (
+                  <form action={setCustomerStatusAction}>
+                    <input type="hidden" name="orgId" value={org.id} />
+                    <input type="hidden" name="status" value="SUSPENDED" />
+                    <button className="text-[12px] text-brand-muted underline hover:text-brand-ink">
+                      Suspend
+                    </button>
+                  </form>
+                ) : null}
+              </div>
             ) : null}
           </div>
-        ) : null}
-      </div>
+        </div>
+        <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-faint">
+              Lifetime value
+            </p>
+            <p className="tnum mt-1 text-[18px] font-bold">
+              ${lifetimeValue.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-faint">
+              Avg order
+            </p>
+            <p className="tnum mt-1 text-[18px] font-bold">
+              ${avgOrder.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-faint">
+              Loyalty bal
+            </p>
+            <p className="tnum mt-1 text-[18px] font-bold text-brand-blue">
+              {Number(pointsBalance).toFixed(0)} pts
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-faint">
+              Tier
+            </p>
+            <p className="mt-1 text-[18px] font-bold text-brand-green">
+              {org.tier?.name ?? "—"}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Tags feed automation conditions ("Customer Tag = VIP") */}
+      <section className="rounded-xl border border-brand-line bg-white p-5">
+        <h2 className="mb-3 text-[14px] font-semibold">
+          Customer attributes &amp; tags
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {tags.map((tag) => (
+            <form key={tag} action={removeCustomerTagAction}>
+              <input type="hidden" name="orgId" value={org.id} />
+              <input type="hidden" name="tag" value={tag} />
+              <button
+                className="group inline-flex items-center gap-1.5 rounded-md border border-brand-line bg-brand-bg/60 px-2.5 py-1 text-[12px] font-medium hover:border-brand-faint"
+                title="Remove tag"
+              >
+                {tag}
+                <span className="text-brand-faint group-hover:text-brand-red">✕</span>
+              </button>
+            </form>
+          ))}
+          {canManage ? (
+            <form action={addCustomerTagAction} className="flex items-center gap-1.5">
+              <input type="hidden" name="orgId" value={org.id} />
+              <input
+                name="tag"
+                required
+                placeholder="+ Add tag"
+                className="w-28 rounded-md border border-dashed border-brand-line bg-transparent px-2.5 py-1 text-[12px] placeholder:text-brand-blue focus:border-brand-blue focus:outline-none"
+              />
+            </form>
+          ) : null}
+          {tags.length === 0 && !canManage ? (
+            <span className="text-[12px] text-brand-faint">No tags.</span>
+          ) : null}
+        </div>
+      </section>
       <ErrorNotice message={query.error} />
       {query.approved ? (
         <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
