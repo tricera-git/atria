@@ -230,6 +230,8 @@ model TenantStaffMembership {
   permissionRevokes String[]
   // Commission rate override (%); falls back to the tenant default
   commissionRatePct Decimal? @db.Decimal(5, 2)
+  // Monthly sales quota ($) for rep goal tracking and the Reps-to-Plan report
+  monthlyQuota      Decimal? @db.Decimal(12, 2)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -2040,4 +2042,13 @@ model LoyaltyRewardRedemption {
 
   @@index([tenantId, status])
   @@map("loyalty_reward_redemptions")
+}
+
+// Global worker heartbeat + operational markers (Phase I system health).
+model SystemHeartbeat {
+  key    String   @id
+  at     DateTime @default(now())
+  detail Json?
+
+  @@map("system_heartbeats")
 }

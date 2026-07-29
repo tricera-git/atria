@@ -21,6 +21,7 @@ import {
   PlugsIcon,
   MagnifyingGlassIcon,
   CoinsIcon,
+  ChartBarIcon,
   type Icon,
 } from "@phosphor-icons/react";
 
@@ -44,6 +45,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { href: "/admin", label: "Dashboard", icon: SquaresFourIcon },
   { href: "/admin/orders", label: "Orders", icon: ReceiptIcon },
+  { href: "/admin/reports", label: "Reports", icon: ChartBarIcon },
   {
     href: "/admin/customers",
     label: "Customers",

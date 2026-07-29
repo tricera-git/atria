@@ -20,6 +20,13 @@ export interface JobsSummary {
 }
 
 export async function runDueJobs(): Promise<JobsSummary> {
+  // Heartbeat for the system-health screen: proves the worker is alive even
+  // when every job is a no-op.
+  await prisma.systemHeartbeat.upsert({
+    where: { key: "worker" },
+    update: { at: new Date() },
+    create: { key: "worker" },
+  });
   const webhookDeliveriesAttempted = await attemptDueDeliveries(50);
 
   const tenants = await prisma.tenant.findMany({ where: { status: "ACTIVE" } });
