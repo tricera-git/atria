@@ -94,24 +94,139 @@ export default async function AdminOrderDetailPage({
   const openCancellation = order.cancellationRequests.find(
     (request) => request.status === "REQUESTED",
   );
+  const shippingAddress = order.shippingAddress as {
+    address1?: string;
+    address2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+  } | null;
+  const paidPayment = order.payments.find((p) =>
+    ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(p.status),
+  );
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-bold tracking-tight">Order #{order.orderNumber}</h1>
-        <StatusBadge status={order.status.replace("_", " ")} />
-        <Link
-          href={`/admin/customers/${order.customerOrgId}`}
-          className="text-sm underline"
-        >
-          {order.organization.legalName}
-        </Link>
-        <span className="text-sm text-slate-500">
-          placed by {order.placedBy.name} ·{" "}
-          {order.placedAt.toISOString().slice(0, 16).replace("T", " ")}
-        </span>
+    <div className="max-w-5xl space-y-6">
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-[22px] font-bold tracking-tight">
+            Order #{order.orderNumber}
+          </h1>
+          {paidPayment ? <StatusBadge status="paid" /> : null}
+          <StatusBadge status={order.status.replace("_", " ")} />
+        </div>
+        <p className="mt-1 text-[13px] text-brand-muted">
+          Placed on{" "}
+          {order.placedAt.toLocaleString("en-US", {
+            month: "long",
+            day: "numeric",
+            year: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          })}{" "}
+          by {order.placedBy.name} from{" "}
+          <Link
+            href={`/admin/customers/${order.customerOrgId}`}
+            className="font-semibold text-brand-ink hover:underline"
+          >
+            {order.organization.legalName}
+          </Link>
+          {order.poNumber ? ` · PO ${order.poNumber}` : ""}
+        </p>
       </div>
       <ErrorNotice message={query.error} />
+
+      {/* Customer info + logistics timeline (design screen 10) */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Customer info">
+          <Link
+            href={`/admin/customers/${order.customerOrgId}`}
+            className="flex items-center gap-3"
+          >
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-bg text-[12px] font-bold text-brand-muted">
+              {order.organization.legalName
+                .split(/\s+/)
+                .map((part) => part[0])
+                .slice(0, 2)
+                .join("")
+                .toUpperCase()}
+            </span>
+            <span>
+              <span className="block text-[13px] font-semibold">
+                {order.organization.legalName}
+              </span>
+              <span className="block text-[11px] text-brand-faint">
+                {order.placedBy.email}
+              </span>
+            </span>
+          </Link>
+          {shippingAddress ? (
+            <div className="mt-4">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-faint">
+                Shipping address
+              </p>
+              <p className="mt-1 text-[13px] text-brand-ink">
+                {shippingAddress.address1}
+                {shippingAddress.address2 ? (
+                  <>
+                    <br />
+                    {shippingAddress.address2}
+                  </>
+                ) : null}
+                <br />
+                {shippingAddress.city}, {shippingAddress.state}{" "}
+                {shippingAddress.postalCode}
+              </p>
+            </div>
+          ) : null}
+          {paidPayment ? (
+            <div className="mt-4">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-faint">
+                Payment
+              </p>
+              <p className="mt-1 text-[13px]">
+                {paidPayment.paymentMethod?.label ?? "—"}
+                {paidPayment.gatewayTransactionId ? (
+                  <code className="ml-2 rounded bg-brand-bg px-1.5 py-0.5 text-[11px]">
+                    {paidPayment.gatewayTransactionId}
+                  </code>
+                ) : null}
+              </p>
+            </div>
+          ) : null}
+        </Card>
+
+        <Card title="Logistics timeline">
+          <div className="space-y-4">
+            {order.statusHistory.map((entry, index) => (
+              <div key={entry.id} className="flex gap-3">
+                <div className="flex flex-col items-center">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-brand-green bg-emerald-50 text-[10px] font-bold text-brand-green">
+                    ✓
+                  </span>
+                  {index < order.statusHistory.length - 1 ? (
+                    <span className="my-0.5 h-full w-px bg-brand-line" />
+                  ) : null}
+                </div>
+                <div className="pb-1">
+                  <p className="text-[13px] font-semibold capitalize">
+                    {entry.status.toLowerCase().replace(/_/g, " ")}
+                  </p>
+                  <p className="text-[11px] text-brand-faint">
+                    {entry.createdAt.toLocaleString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                    {entry.note ? ` · ${entry.note}` : ""}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
 
       <Card>
         <table className={tableClass}>
