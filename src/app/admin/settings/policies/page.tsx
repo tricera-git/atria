@@ -27,7 +27,7 @@ export default async function PoliciesSettingsPage({
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-xl font-semibold">Policies</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Policies</h1>
       <p className="text-sm text-slate-600">
         Each policy is versioned: publishing creates a new active version and
         keeps the full history. Customers accept Terms &amp; Conditions once —

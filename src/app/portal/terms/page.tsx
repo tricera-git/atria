@@ -25,7 +25,7 @@ export default async function TermsPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Terms &amp; Conditions</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Terms &amp; Conditions</h1>
       {params.accepted ? (
         <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           Terms accepted — thank you.

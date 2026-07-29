@@ -45,7 +45,7 @@ export default async function CatalogPage({
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Products</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Products</h1>
         <Link
           href="/admin/catalog/import"
           className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100"

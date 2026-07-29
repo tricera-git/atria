@@ -29,7 +29,7 @@ export default async function RolesPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Roles &amp; Permissions</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Roles &amp; Permissions</h1>
       <ErrorNotice message={params.error} />
       {params.saved ? (
         <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">

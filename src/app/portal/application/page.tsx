@@ -28,7 +28,7 @@ export default async function ApplicationStatusPage({
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-xl font-semibold">Your application</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Your application</h1>
       <ErrorNotice message={params.error} />
       <Card>
         <p className="text-sm">

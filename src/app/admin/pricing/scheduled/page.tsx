@@ -43,7 +43,7 @@ export default async function ScheduledChangesPage({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <h1 className="text-xl font-semibold">Price Rules</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Price Rules</h1>
         <PricingNav active="/admin/pricing/scheduled" />
       </div>
       <ErrorNotice message={params.error} />

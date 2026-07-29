@@ -32,7 +32,7 @@ export default async function CartPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Cart</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Cart</h1>
       <ErrorNotice message={params.error} />
       {params.warning ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

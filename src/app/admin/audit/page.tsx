@@ -16,7 +16,7 @@ export default async function TenantAuditPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Audit Log</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Audit Log</h1>
       <Card>
         <AuditTable entries={entries} />
       </Card>

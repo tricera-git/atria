@@ -15,7 +15,7 @@ export default async function OrdersPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Orders</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Orders</h1>
       <Card>
         <table className={tableClass}>
           <thead>

@@ -8,7 +8,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="max-w-xl space-y-6">
-      <h1 className="text-xl font-semibold">Settings</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Settings</h1>
       <Card title="Branding">
         <form action={updateBrandingAction} className="space-y-3">
           <label className="block text-sm font-medium">

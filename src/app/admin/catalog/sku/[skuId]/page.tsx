@@ -76,7 +76,7 @@ export default async function SkuEditorPage({
           ← {sku.family?.name ?? "Catalog"}
         </Link>
         <div className="mt-1 flex items-center gap-3">
-          <h1 className="text-xl font-semibold">{sku.name}</h1>
+          <h1 className="text-[22px] font-bold tracking-tight">{sku.name}</h1>
           <code className="text-xs text-slate-500">{sku.skuCode}</code>
           <StatusBadge status={sku.status.replace("_", " ")} />
           {sku.isBundle ? (

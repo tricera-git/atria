@@ -44,7 +44,7 @@ export default async function ApplicationDetailPage({
   return (
     <div className="max-w-3xl space-y-6">
       <div className="flex items-center gap-3">
-        <h1 className="text-xl font-semibold">{application.displayName}</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">{application.displayName}</h1>
         <StatusBadge status={application.status.replace("_", " ")} />
       </div>
       <ErrorNotice message={query.error} />

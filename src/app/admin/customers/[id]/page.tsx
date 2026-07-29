@@ -85,7 +85,7 @@ export default async function CustomerDetailPage({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">{org.legalName}</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">{org.legalName}</h1>
         <StatusBadge status={org.status} />
         {canManage ? (
           <div className="flex gap-2">

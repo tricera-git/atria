@@ -9,7 +9,7 @@ export default async function BulkInvitePage() {
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold">Bulk customer invitations</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Bulk customer invitations</h1>
         <p className="mt-1 text-sm text-slate-600">
           Upload a CSV to send many invitations at once. Columns:{" "}
           <code>email</code>, <code>organization</code>, and optional{" "}

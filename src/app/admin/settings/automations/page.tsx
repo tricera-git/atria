@@ -38,7 +38,7 @@ export default async function AutomationsPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold">Automations</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Automations</h1>
         <p className="mt-1 text-sm text-slate-600">
           When a trigger fires and every condition matches, the actions run.
           Threshold-style rules fire once per customer when crossed; set a

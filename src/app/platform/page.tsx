@@ -14,7 +14,7 @@ export default async function PlatformDashboard() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Platform Dashboard</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Platform Dashboard</h1>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Tenants" value={tenantCount} />
         <StatCard label="Active tenants" value={activeTenants} />

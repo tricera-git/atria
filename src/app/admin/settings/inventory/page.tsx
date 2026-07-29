@@ -23,7 +23,7 @@ export default async function InventorySyncPage({
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold">Inventory sync</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Inventory sync</h1>
         <p className="mt-1 text-sm text-slate-600">
           With external inventory, local quantities are a cache: the worker
           pulls the feed on the configured interval, and external systems can

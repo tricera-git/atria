@@ -56,7 +56,7 @@ export default async function SalesAccountPage({
           ← Sales
         </Link>
         <div className="mt-1 flex items-center gap-3">
-          <h1 className="text-xl font-semibold">{org.legalName}</h1>
+          <h1 className="text-[22px] font-bold tracking-tight">{org.legalName}</h1>
           <StatusBadge status={org.status} />
           {org.tier ? (
             <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-medium text-white">

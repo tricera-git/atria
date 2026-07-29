@@ -40,7 +40,7 @@ export default async function StaffPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Staff</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Staff</h1>
       <ErrorNotice message={params.error} />
 
       <Card>

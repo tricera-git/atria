@@ -72,7 +72,7 @@ export default async function OrderDetailPage({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Order #{order.orderNumber}</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Order #{order.orderNumber}</h1>
         <StatusBadge status={order.status} />
         <span className="text-sm text-slate-500">
           {order.placedAt.toISOString().slice(0, 10)}

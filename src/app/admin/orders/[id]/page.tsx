@@ -98,7 +98,7 @@ export default async function AdminOrderDetailPage({
   return (
     <div className="max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Order #{order.orderNumber}</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Order #{order.orderNumber}</h1>
         <StatusBadge status={order.status.replace("_", " ")} />
         <Link
           href={`/admin/customers/${order.customerOrgId}`}

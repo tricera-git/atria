@@ -9,7 +9,7 @@ export default async function CatalogImportPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold">Import products</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Import products</h1>
         <p className="mt-1 text-sm text-slate-600">
           One row per SKU — family columns repeat on each row and are applied
           the first time a family appears. SKUs are matched by{" "}

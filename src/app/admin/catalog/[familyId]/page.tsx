@@ -94,7 +94,7 @@ export default async function FamilyEditorPage({
           ← Catalog
         </Link>
         <div className="mt-1 flex items-center gap-3">
-          <h1 className="text-xl font-semibold">{family.name}</h1>
+          <h1 className="text-[22px] font-bold tracking-tight">{family.name}</h1>
           <StatusBadge status={family.status.replace("_", " ")} />
         </div>
       </div>

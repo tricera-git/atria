@@ -38,7 +38,7 @@ export default async function ApplicationsPage({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <h1 className="text-xl font-semibold">Applications</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Applications</h1>
         <nav className="flex gap-2">
           {FILTERS.map((f) => (
             <Link

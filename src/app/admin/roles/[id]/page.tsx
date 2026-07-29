@@ -23,7 +23,7 @@ export default async function RoleEditPage({
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-xl font-semibold">Edit role: {role.name}</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Edit role: {role.name}</h1>
       <ErrorNotice message={query.error} />
       <Card>
         <form action={updateRolePermissionsAction} className="space-y-4">

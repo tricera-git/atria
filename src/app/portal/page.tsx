@@ -45,7 +45,7 @@ export default async function PortalHome() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <h1 className="text-xl font-semibold">{ctx.organization.legalName}</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">{ctx.organization.legalName}</h1>
         <StatusBadge status={ctx.organization.status} />
         <span className="text-sm text-slate-500">
           You are {CUSTOMER_ROLE_LABELS[ctx.membership.role]}

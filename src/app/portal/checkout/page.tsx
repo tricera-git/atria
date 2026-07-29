@@ -70,7 +70,7 @@ export default async function CheckoutPage({
 
   return (
     <div className="max-w-3xl space-y-6">
-      <h1 className="text-xl font-semibold">Checkout</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Checkout</h1>
       <ErrorNotice message={params.error} />
       {warnings.map((warning) => (
         <div

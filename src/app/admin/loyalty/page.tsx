@@ -51,7 +51,7 @@ export default async function LoyaltyAdminPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Loyalty</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Loyalty</h1>
       <ErrorNotice message={params.error} />
 
       <Card title="Program configuration">

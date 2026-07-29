@@ -13,7 +13,7 @@ export default async function OnboardingSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Customer Onboarding Form</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Customer Onboarding Form</h1>
       <p className="text-sm text-slate-600">
         These fields drive the public application at <code>/apply</code>. Drag
         field types onto the canvas, click Edit on a field to change its

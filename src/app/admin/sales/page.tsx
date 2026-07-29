@@ -33,7 +33,7 @@ export default async function SalesPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Sales</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Sales</h1>
       <p className="text-sm text-slate-500">
         {seesAll
           ? "All customer accounts."

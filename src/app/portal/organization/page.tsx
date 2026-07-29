@@ -83,7 +83,7 @@ export default async function OrganizationPage({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Organization</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Organization</h1>
       <ErrorNotice message={params.error} />
 
       <Card title="Business details">

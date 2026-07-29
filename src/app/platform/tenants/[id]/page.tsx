@@ -40,7 +40,7 @@ export default async function TenantDetailPage({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <h1 className="text-xl font-semibold">{tenant.name}</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">{tenant.name}</h1>
         <StatusBadge status={tenant.status} />
         <code className="text-xs text-slate-500">{tenant.slug}</code>
       </div>

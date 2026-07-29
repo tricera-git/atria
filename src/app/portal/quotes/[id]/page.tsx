@@ -40,7 +40,7 @@ export default async function QuotePage({
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-xl font-semibold">
+      <h1 className="text-[22px] font-bold tracking-tight">
         Order prepared by {quote.createdBy.name}
       </h1>
       <ErrorNotice message={query.error} />

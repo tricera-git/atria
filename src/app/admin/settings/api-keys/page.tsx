@@ -19,7 +19,7 @@ export default async function ApiKeysPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold">API keys</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">API keys</h1>
         <p className="mt-1 text-sm text-slate-600">
           Tenant-scoped keys for the REST API (<code>/api/v1/…</code>). Send as{" "}
           <code>Authorization: Bearer gh_…</code>. Secrets are stored hashed and

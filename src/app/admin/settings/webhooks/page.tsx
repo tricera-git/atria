@@ -23,7 +23,7 @@ export default async function WebhooksPage() {
   return (
     <div className="max-w-4xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold">Webhooks</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Webhooks</h1>
         <p className="mt-1 text-sm text-slate-600">
           Events are delivered as signed JSON (HMAC-SHA256 over{" "}
           <code>timestamp.body</code> with the endpoint secret). Failed

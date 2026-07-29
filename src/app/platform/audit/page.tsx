@@ -13,7 +13,7 @@ export default async function PlatformAuditPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Platform Audit Log</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Platform Audit Log</h1>
       <Card>
         <AuditTable entries={entries} />
       </Card>

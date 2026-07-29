@@ -36,7 +36,7 @@ export default async function EmailSettingsPage({
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h1 className="text-xl font-semibold">Email sending</h1>
+        <h1 className="text-[22px] font-bold tracking-tight">Email sending</h1>
         <p className="mt-1 text-sm text-slate-600">
           Transactional mail is sent via Maileroo. Configure a branded sender
           on your own domain, publish the DNS records, then verify.

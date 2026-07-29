@@ -49,7 +49,7 @@ export default async function IntegrationsPage() {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-xl font-semibold">Integrations</h1>
+      <h1 className="text-[22px] font-bold tracking-tight">Integrations</h1>
       <div className="grid gap-3">
         {sections.map((section) => (
           <Link key={section.href} href={section.href}>
