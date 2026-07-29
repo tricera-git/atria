@@ -95,6 +95,64 @@ export default async function CustomerDetailPage({
     ]);
   const lifetimeValue = Number(salesAgg._sum.total ?? 0);
   const avgOrder = salesAgg._count > 0 ? lifetimeValue / salesAgg._count : 0;
+
+  // Customer timeline (Phase I): orders + emitted events + audit entries for
+  // this organization, merged newest-first.
+  const [timelineOrders, timelineEvents, timelineAudit] = await Promise.all([
+    prisma.order.findMany({
+      where: { tenantId: ctx.tenant.id, customerOrgId: org.id },
+      orderBy: { placedAt: "desc" },
+      take: 10,
+    }),
+    prisma.outboundEvent.findMany({
+      where: {
+        tenantId: ctx.tenant.id,
+        data: { path: ["customerOrgId"], equals: org.id },
+      },
+      orderBy: { occurredAt: "desc" },
+      take: 15,
+    }),
+    prisma.auditLog.findMany({
+      where: {
+        tenantId: ctx.tenant.id,
+        entityType: "CustomerOrganization",
+        entityId: org.id,
+      },
+      include: { actor: true },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    }),
+  ]);
+  const timeline = [
+    ...timelineOrders.map((order) => ({
+      id: `order-${order.id}`,
+      at: order.placedAt,
+      title: `Order #${order.orderNumber} — $${Number(order.total).toFixed(2)}`,
+      detail: order.status.toLowerCase().replace(/_/g, " "),
+      tone: "bg-blue-50 text-brand-blue",
+    })),
+    ...timelineEvents
+      .filter((event) => !event.type.startsWith("order."))
+      .map((event) => ({
+        id: `event-${event.id}`,
+        at: event.occurredAt,
+        title: event.type.replace(/[._]/g, " "),
+        detail:
+          typeof (event.data as Record<string, unknown>).toTier === "string"
+            ? `→ ${(event.data as Record<string, unknown>).toTier}`
+            : "",
+        tone: "bg-amber-50 text-brand-amber",
+      })),
+    ...timelineAudit.map((entry) => ({
+      id: `audit-${entry.id}`,
+      at: entry.createdAt,
+      title: entry.action.replace(/[._]/g, " "),
+      detail: entry.actor?.name ? `by ${entry.actor.name}` : "system",
+      tone: "bg-emerald-50 text-brand-green",
+    })),
+  ]
+    .sort((a, b) => b.at.getTime() - a.at.getTime())
+    .slice(0, 15);
   const tags = Array.isArray(org.tags) ? (org.tags as string[]) : [];
   const rep = org.assignedSalesRepId
     ? staffMembers.find((m) => m.userId === org.assignedSalesRepId)
@@ -224,6 +282,43 @@ export default async function CustomerDetailPage({
           ) : null}
           {tags.length === 0 && !canManage ? (
             <span className="text-[12px] text-brand-faint">No tags.</span>
+          ) : null}
+        </div>
+      </section>
+      {/* Activity timeline (Phase I) */}
+      <section className="rounded-xl border border-brand-line bg-white p-5">
+        <h2 className="mb-4 text-[14px] font-semibold">Activity timeline</h2>
+        <div className="space-y-4">
+          {timeline.map((entry, index) => (
+            <div key={entry.id} className="flex gap-3">
+              <div className="flex flex-col items-center">
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${entry.tone}`}
+                >
+                  •
+                </span>
+                {index < timeline.length - 1 ? (
+                  <span className="my-0.5 h-full w-px bg-brand-line" />
+                ) : null}
+              </div>
+              <div className="pb-1">
+                <p className="text-[13px] font-medium capitalize leading-snug">
+                  {entry.title}
+                </p>
+                <p className="mt-0.5 text-[11px] text-brand-faint">
+                  {entry.at.toLocaleString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                  {entry.detail ? ` · ${entry.detail}` : ""}
+                </p>
+              </div>
+            </div>
+          ))}
+          {timeline.length === 0 ? (
+            <p className="text-[13px] text-brand-muted">No activity yet.</p>
           ) : null}
         </div>
       </section>

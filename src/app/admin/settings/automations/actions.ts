@@ -21,7 +21,7 @@ export async function saveRuleAction(input: {
   cooldownMinutes: number | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const ctx = await requireTenantStaff("settings:manage");
+    const ctx = await requireTenantStaff("automations:manage");
     await saveAutomationRule(ctx.tenant.id, input, ctx.user.id);
     revalidatePath("/admin/settings/automations");
     return { ok: true };
@@ -34,7 +34,7 @@ export async function saveRuleAction(input: {
 }
 
 export async function toggleRuleAction(formData: FormData): Promise<void> {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("automations:manage");
   await setAutomationRuleActive(
     ctx.tenant.id,
     String(formData.get("ruleId") ?? ""),
@@ -45,7 +45,7 @@ export async function toggleRuleAction(formData: FormData): Promise<void> {
 }
 
 export async function deleteRuleAction(formData: FormData): Promise<void> {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("automations:manage");
   const ruleId = String(formData.get("ruleId") ?? "");
   await prisma.automationRule.delete({
     where: { id: ruleId, tenantId: ctx.tenant.id },
@@ -64,7 +64,7 @@ export async function deleteRuleAction(formData: FormData): Promise<void> {
 export async function setMutatingEnabledAction(
   formData: FormData,
 ): Promise<void> {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("automations:manage");
   const enabled = formData.get("enabled") === "true";
   await prisma.tenant.update({
     where: { id: ctx.tenant.id },

@@ -16,7 +16,7 @@ export async function createEndpointAction(input: {
   { ok: true; secret: string } | { ok: false; error: string }
 > {
   try {
-    const ctx = await requireTenantStaff("settings:manage");
+    const ctx = await requireTenantStaff("webhooks:manage");
     const { secret } = await createWebhookEndpoint(
       ctx.tenant.id,
       input,
@@ -34,7 +34,7 @@ export async function createEndpointAction(input: {
 }
 
 export async function toggleEndpointAction(formData: FormData): Promise<void> {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("webhooks:manage");
   await setWebhookEndpointActive(
     ctx.tenant.id,
     String(formData.get("endpointId") ?? ""),
@@ -45,7 +45,7 @@ export async function toggleEndpointAction(formData: FormData): Promise<void> {
 }
 
 export async function replayDeliveryAction(formData: FormData): Promise<void> {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("webhooks:manage");
   await replayDelivery(
     ctx.tenant.id,
     String(formData.get("deliveryId") ?? ""),
@@ -61,7 +61,7 @@ export async function testEndpointAction(input: {
   | { ok: false; error: string }
 > {
   try {
-    const ctx = await requireTenantStaff("settings:manage");
+    const ctx = await requireTenantStaff("webhooks:manage");
     const outcome = await testEndpoint(ctx.tenant.id, input.endpointId);
     if (!outcome.ok) {
       return {

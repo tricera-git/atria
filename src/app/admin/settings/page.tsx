@@ -82,6 +82,11 @@ export default async function SettingsPage() {
               Integrations (API keys, webhooks, inventory sync, email)
             </a>
           </li>
+          <li>
+            <a href="/admin/settings/health" className="underline">
+              System health
+            </a>
+          </li>
         </ul>
       </Card>
       <p className="text-xs text-slate-500">

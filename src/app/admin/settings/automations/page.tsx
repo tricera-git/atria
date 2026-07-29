@@ -19,7 +19,7 @@ function actionLabel(key: string): string {
 }
 
 export default async function AutomationsPage() {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("automations:manage");
   const [rules, executions, tenant] = await Promise.all([
     prisma.automationRule.findMany({
       where: { tenantId: ctx.tenant.id },

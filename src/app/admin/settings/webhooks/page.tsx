@@ -6,7 +6,7 @@ import { EndpointCreator, TestButton } from "./webhook-manager";
 import { replayDeliveryAction, toggleEndpointAction } from "./actions";
 
 export default async function WebhooksPage() {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("webhooks:manage");
   const [endpoints, deliveries] = await Promise.all([
     prisma.webhookEndpoint.findMany({
       where: { tenantId: ctx.tenant.id },

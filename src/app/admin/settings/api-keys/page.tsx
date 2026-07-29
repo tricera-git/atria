@@ -6,7 +6,7 @@ import { KeyManager, RotateButton } from "./key-manager";
 import { revokeApiKeyAction } from "./actions";
 
 export default async function ApiKeysPage() {
-  const ctx = await requireTenantStaff("settings:manage");
+  const ctx = await requireTenantStaff("api_keys:manage");
   const keys = await prisma.apiKey.findMany({
     where: { tenantId: ctx.tenant.id },
     orderBy: { createdAt: "desc" },
