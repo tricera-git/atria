@@ -149,6 +149,8 @@ model Tenant {
   commissionBatches     CommissionPayoutBatch[]
   loyaltyRewards        LoyaltyReward[]
   rewardRedemptions     LoyaltyRewardRedemption[]
+  vendors               Vendor[]
+  purchaseOrders        PurchaseOrder[]
 
   // Default sales commission rate (%) for rep-attributed orders
   defaultCommissionRatePct Decimal @default(5.00) @db.Decimal(5, 2)
@@ -641,6 +643,7 @@ model ProductSKU {
   orderItems           OrderItem[]
   inventoryAdjustments InventoryAdjustment[]
   images               ProductImage[]
+  purchaseOrderItems   PurchaseOrderItem[]
 
   @@unique([tenantId, skuCode])
   @@index([tenantId, status])
@@ -1217,6 +1220,7 @@ model TenantCounter {
   tenantId        String @id
   lastOrderNumber Int    @default(1000)
   lastRmaNumber   Int    @default(5000)
+  lastPoNumber    Int    @default(100)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1338,6 +1342,7 @@ enum InventoryAdjustmentReason {
   ORDER
   RELEASE
   MANUAL
+  PURCHASE
 }
 
 model InventoryAdjustment {
@@ -2051,4 +2056,72 @@ model SystemHeartbeat {
   detail Json?
 
   @@map("system_heartbeats")
+}
+
+// ─── Purchasing (vendors, purchase orders, receiving) ────────────────────────
+// Inbound supply: POs are created against a vendor, sent, and received line
+// by line. Receiving increments cached inventory with a PURCHASE adjustment
+// and can create/increment a lot for lot-tracked product.
+
+model Vendor {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+  address     String?
+  notes       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@index([tenantId, isActive])
+  @@map("vendors")
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+model PurchaseOrder {
+  id          String              @id @default(cuid())
+  tenantId    String
+  vendorId    String
+  poNumber    Int
+  status      PurchaseOrderStatus @default(DRAFT)
+  expectedAt  DateTime?
+  notes       String?
+  createdById String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  tenant Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor Vendor              @relation(fields: [vendorId], references: [id])
+  items  PurchaseOrderItem[]
+
+  @@unique([tenantId, poNumber])
+  @@index([tenantId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id               String  @id @default(cuid())
+  poId             String
+  skuId            String
+  quantityOrdered  Int
+  quantityReceived Int     @default(0)
+  unitCost         Decimal @db.Decimal(12, 2)
+
+  po  PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  sku ProductSKU    @relation(fields: [skuId], references: [id])
+
+  @@index([poId])
+  @@map("purchase_order_items")
 }

@@ -22,6 +22,7 @@ import {
   MagnifyingGlassIcon,
   CoinsIcon,
   ChartBarIcon,
+  TruckIcon,
   type Icon,
 } from "@phosphor-icons/react";
 
@@ -63,6 +64,7 @@ const NAV: NavItem[] = [
     children: [
       { href: "/admin/catalog", label: "Products", icon: StorefrontIcon },
       { href: "/admin/pricing", label: "Price Rules", icon: TagIcon },
+      { href: "/admin/purchasing", label: "Purchasing", icon: TruckIcon },
     ],
   },
   {
