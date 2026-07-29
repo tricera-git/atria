@@ -33,7 +33,7 @@ export function ApplyForm({
 
   return (
     <form action={action} className="grid grid-cols-12 gap-4">
-      <label className="app-field block text-sm font-medium">
+      <label className="app-field block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
         Contact email
         <input
           name="email"
@@ -42,7 +42,7 @@ export function ApplyForm({
           autoComplete="email"
           className={`${inputClass} mt-1`}
         />
-        <span className="mt-1 block text-xs font-normal text-slate-500">
+        <span className="mt-1 block text-[11px] font-normal normal-case tracking-normal text-brand-faint">
           Your account and application updates use this address.
         </span>
       </label>
@@ -58,7 +58,7 @@ export function ApplyForm({
             style={{ "--span": field.span } as React.CSSProperties}
           >
             {field.type === "ACKNOWLEDGEMENT" || field.type === "CHECKBOX" ? (
-              <label className="flex items-start gap-2 text-sm font-medium">
+              <label className="flex items-start gap-2 text-[13px] font-medium normal-case tracking-normal text-brand-ink">
                 <input
                   type="checkbox"
                   name={field.key}
@@ -73,7 +73,7 @@ export function ApplyForm({
                 </span>
               </label>
             ) : field.type === "LONG_TEXT" ? (
-              <label className="block text-sm font-medium">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
                 {field.label}
                 {requiredMark}
                 <textarea
@@ -85,7 +85,7 @@ export function ApplyForm({
                 />
               </label>
             ) : field.type === "DROPDOWN" ? (
-              <label className="block text-sm font-medium">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
                 {field.label}
                 {requiredMark}
                 <select
@@ -106,14 +106,14 @@ export function ApplyForm({
                 </select>
               </label>
             ) : field.type === "RADIO" ? (
-              <fieldset className="text-sm font-medium">
+              <fieldset className="text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
                 <legend>
                   {field.label}
                   {requiredMark}
                 </legend>
                 <div className="mt-1 space-y-1">
                   {options.map((option) => (
-                    <label key={option} className="flex items-center gap-2 font-normal">
+                    <label key={option} className="flex items-center gap-2 text-[13px] font-normal normal-case tracking-normal text-brand-ink">
                       <input
                         type="radio"
                         name={field.key}
@@ -127,14 +127,14 @@ export function ApplyForm({
                 </div>
               </fieldset>
             ) : field.type === "MULTI_SELECT" ? (
-              <fieldset className="text-sm font-medium">
+              <fieldset className="text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
                 <legend>
                   {field.label}
                   {requiredMark}
                 </legend>
                 <div className="mt-1 space-y-1">
                   {options.map((option) => (
-                    <label key={option} className="flex items-center gap-2 font-normal">
+                    <label key={option} className="flex items-center gap-2 text-[13px] font-normal normal-case tracking-normal text-brand-ink">
                       <input type="checkbox" name={field.key} value={option} />
                       {option}
                     </label>
@@ -142,11 +142,11 @@ export function ApplyForm({
                 </div>
               </fieldset>
             ) : field.type === "FILE" ? (
-              <p className="text-sm text-slate-500">
+              <p className="text-[12px] normal-case tracking-normal text-brand-muted">
                 {field.label}: document upload will be requested after review.
               </p>
             ) : (
-              <label className="block text-sm font-medium">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-brand-muted">
                 {field.label}
                 {requiredMark}
                 <input
@@ -170,7 +170,7 @@ export function ApplyForm({
               </label>
             )}
             {field.helpText ? (
-              <p className="mt-1 text-xs text-slate-500">{field.helpText}</p>
+              <p className="mt-1 text-[11px] normal-case tracking-normal text-brand-faint">{field.helpText}</p>
             ) : null}
           </div>
         );
