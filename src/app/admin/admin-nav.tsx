@@ -20,6 +20,7 @@ import {
   LightningIcon,
   PlugsIcon,
   MagnifyingGlassIcon,
+  CoinsIcon,
   type Icon,
 } from "@phosphor-icons/react";
 
@@ -51,6 +52,7 @@ const NAV: NavItem[] = [
       { href: "/admin/applications", label: "Applications", icon: FileTextIcon },
       { href: "/admin/loyalty", label: "Loyalty", icon: MedalIcon },
       { href: "/admin/sales", label: "Sales", icon: ChartLineUpIcon },
+      { href: "/admin/sales/commissions", label: "Commissions", icon: CoinsIcon },
     ],
   },
   {

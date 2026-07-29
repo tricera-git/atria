@@ -546,6 +546,13 @@ export async function placeOrder(
   };
   await emitEvent(tenantId, "order.created", eventData);
   await emitEvent(tenantId, "order.paid", eventData);
+  // Rep-attributed orders accrue commission (design screen 18)
+  try {
+    const { accrueCommissionForOrder } = await import("@/server/commissions");
+    await accrueCommissionForOrder(tenantId, created.order.id);
+  } catch (error) {
+    console.error("[commissions] accrual failed", error);
+  }
   if (earnedPoints.gt(0)) {
     await emitEvent(tenantId, "loyalty.earned", {
       customerOrgId,

@@ -333,6 +333,12 @@ export async function issueRefund(input: {
       amount: Number(amount),
       reason: input.reason || null,
     });
+    try {
+      const { holdCommissionForRefund } = await import("@/server/commissions");
+      await holdCommissionForRefund(input.tenantId, order.id, amount.toFixed(2));
+    } catch (error) {
+      console.error("[commissions] refund hold failed", error);
+    }
   }
 }
 
