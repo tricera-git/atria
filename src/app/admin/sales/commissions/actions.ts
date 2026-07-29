@@ -100,3 +100,37 @@ export async function setDefaultRateAction(formData: FormData): Promise<void> {
     errorRedirect(error);
   }
 }
+
+export async function setAgentQuotaAction(formData: FormData): Promise<void> {
+  const ctx = await requireTenantStaff("reports:view");
+  try {
+    const membership = await prisma.tenantStaffMembership.findFirst({
+      where: {
+        tenantId: ctx.tenant.id,
+        userId: String(formData.get("agentUserId") ?? ""),
+      },
+    });
+    if (!membership) throw new Error("Staff member not found.");
+    const raw = String(formData.get("quota") ?? "").trim();
+    const quota = raw === "" ? null : Number(raw);
+    if (quota !== null && (!Number.isFinite(quota) || quota < 0)) {
+      throw new Error("Quota must be a non-negative number.");
+    }
+    await prisma.tenantStaffMembership.update({
+      where: { id: membership.id },
+      data: { monthlyQuota: quota === null ? null : quota.toFixed(2) },
+    });
+    await audit({
+      tenantId: ctx.tenant.id,
+      actorUserId: ctx.user.id,
+      action: "commission.quota_set",
+      entityType: "TenantStaffMembership",
+      entityId: membership.id,
+      newValue: { monthlyQuota: quota },
+    });
+    revalidatePath("/admin/sales/commissions");
+  } catch (error) {
+    if (isRedirect(error)) throw error;
+    errorRedirect(error);
+  }
+}

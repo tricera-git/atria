@@ -14,6 +14,7 @@ import {
 } from "@/components/ui";
 import {
   processPayoutsAction,
+  setAgentQuotaAction,
   setAgentRateAction,
   setDefaultRateAction,
   setEntryStatusAction,
@@ -313,31 +314,52 @@ export default async function CommissionsPage({
                   <span className="min-w-0 truncate font-medium">
                     {member.user.name}
                   </span>
-                  <form action={setAgentRateAction} className="flex items-center gap-1.5">
-                    <input type="hidden" name="agentUserId" value={member.userId} />
-                    <input
-                      name="ratePct"
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="100"
-                      defaultValue={
-                        member.commissionRatePct
-                          ? Number(member.commissionRatePct)
-                          : ""
-                      }
-                      placeholder={`${Number(tenant.defaultCommissionRatePct)}`}
-                      className={`${inputClass} tnum w-20`}
-                    />
-                    <button className="text-[11px] text-brand-muted underline hover:text-brand-ink">
-                      Set
-                    </button>
-                  </form>
+                  <span className="flex items-center gap-2">
+                    <form action={setAgentRateAction} className="flex items-center gap-1.5">
+                      <input type="hidden" name="agentUserId" value={member.userId} />
+                      <input
+                        name="ratePct"
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="100"
+                        defaultValue={
+                          member.commissionRatePct
+                            ? Number(member.commissionRatePct)
+                            : ""
+                        }
+                        placeholder={`${Number(tenant.defaultCommissionRatePct)}%`}
+                        title="Commission rate %"
+                        className={`${inputClass} tnum w-18`}
+                      />
+                      <button className="text-[11px] text-brand-muted underline hover:text-brand-ink">
+                        Set
+                      </button>
+                    </form>
+                    <form action={setAgentQuotaAction} className="flex items-center gap-1.5">
+                      <input type="hidden" name="agentUserId" value={member.userId} />
+                      <input
+                        name="quota"
+                        type="number"
+                        step="100"
+                        min="0"
+                        defaultValue={
+                          member.monthlyQuota ? Number(member.monthlyQuota) : ""
+                        }
+                        placeholder="quota $"
+                        title="Monthly quota $"
+                        className={`${inputClass} tnum w-24`}
+                      />
+                      <button className="text-[11px] text-brand-muted underline hover:text-brand-ink">
+                        Set
+                      </button>
+                    </form>
+                  </span>
                 </li>
               ))}
             </ul>
             <p className="mt-3 text-[11px] text-brand-faint">
-              Blank = tenant default ({Number(tenant.defaultCommissionRatePct)}%).
+              Left: rate % (blank = {Number(tenant.defaultCommissionRatePct)}% default). Right: monthly quota $ for goal tracking.
             </p>
           </Card>
         </div>
