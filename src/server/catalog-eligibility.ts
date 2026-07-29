@@ -38,6 +38,7 @@ export async function visibleFamilies(tenantId: string, customerOrgId: string) {
     },
     include: {
       tagAssignments: { include: { tag: true } },
+      images: { orderBy: { sortOrder: "asc" }, take: 1 },
       _count: { select: { skus: true } },
     },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],

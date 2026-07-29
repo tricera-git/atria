@@ -8,6 +8,9 @@ import { Card, secondaryButtonClass } from "@/components/ui";
 import { SearchBox } from "./search-box";
 import { setCartItemAction } from "../commerce-actions";
 
+// Storefront catalog (design screen 3): image-forward family cards with
+// variant counts and tags. Prices are shown on the family page where the
+// customer-specific pricing pipeline runs.
 export default async function ShopPage() {
   const ctx = await requireCustomer();
   const [families, bundles] = await Promise.all([
@@ -17,45 +20,68 @@ export default async function ShopPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold">Shop</h1>
+      <div>
+        <h1 className="text-[26px] font-bold tracking-tight">Shop</h1>
+        <p className="mt-1 text-[13px] text-brand-muted">
+          Your catalog with {ctx.organization.legalName} pricing applied at
+          checkout.
+        </p>
+      </div>
       <SearchBox />
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
         {families.map((family) => (
           <Link
             key={family.id}
             href={`/portal/shop/${family.slug}`}
-            className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-400"
+            className="group overflow-hidden rounded-xl border border-brand-line bg-white transition-shadow hover:shadow-md"
           >
-            <div className="flex items-baseline justify-between">
-              <h2 className="font-semibold">{family.name}</h2>
-              <span className="text-xs text-slate-500">
-                {family._count.skus} option
-                {family._count.skus === 1 ? "" : "s"}
-              </span>
+            <div className="flex h-40 items-center justify-center overflow-hidden bg-brand-bg">
+              {family.images[0] ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={family.images[0].url}
+                  alt={family.name}
+                  className="h-full w-full object-cover transition-transform group-hover:scale-[1.02]"
+                />
+              ) : (
+                <span className="text-[40px] font-bold text-brand-line">
+                  {family.name[0]}
+                </span>
+              )}
             </div>
-            {family.description ? (
-              <p className="mt-1 line-clamp-2 text-sm text-slate-600">
-                {family.description}
-              </p>
-            ) : null}
-            {family.tagAssignments.length ? (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {family.tagAssignments.map((assignment) => (
-                  <span
-                    key={assignment.id}
-                    className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
-                  >
-                    {assignment.tag.name}
-                  </span>
-                ))}
+            <div className="p-4">
+              <div className="mb-1 flex items-start justify-between gap-2">
+                <h2 className="text-[15px] font-semibold leading-snug">
+                  {family.name}
+                </h2>
+                <span className="mt-0.5 shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                  {family._count.skus} option{family._count.skus === 1 ? "" : "s"}
+                </span>
               </div>
-            ) : null}
+              {family.description ? (
+                <p className="line-clamp-2 text-[12px] text-brand-muted">
+                  {family.description}
+                </p>
+              ) : null}
+              {family.tagAssignments.length ? (
+                <div className="mt-2.5 flex flex-wrap gap-1">
+                  {family.tagAssignments.map((assignment) => (
+                    <span
+                      key={assignment.id}
+                      className="rounded-full bg-brand-bg px-2 py-0.5 text-[10px] text-brand-muted"
+                    >
+                      {assignment.tag.name}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </Link>
         ))}
         {families.length === 0 ? (
           <Card className="md:col-span-2 lg:col-span-3">
-            <p className="text-sm text-slate-500">
+            <p className="text-[13px] text-brand-muted">
               No products are available to your account yet.
             </p>
           </Card>
@@ -68,11 +94,11 @@ export default async function ShopPage() {
             {bundles.map((bundle) => (
               <li
                 key={bundle.id}
-                className="flex items-baseline justify-between gap-4 text-sm"
+                className="flex items-baseline justify-between gap-4 text-[13px]"
               >
                 <div>
                   <span className="font-medium">{bundle.name}</span>
-                  <span className="ml-2 text-xs text-slate-500">
+                  <span className="ml-2 text-[11px] text-brand-faint">
                     {bundle.components
                       .map(
                         (component) =>
@@ -81,7 +107,7 @@ export default async function ShopPage() {
                       .join(" · ")}
                   </span>
                 </div>
-                <span className="flex items-center gap-3 whitespace-nowrap font-medium">
+                <span className="tnum flex items-center gap-3 font-semibold whitespace-nowrap">
                   ${Number(bundle.basePrice).toFixed(2)}
                   {ctx.can("orders:place") ? (
                     <form action={setCartItemAction}>
