@@ -1,12 +1,29 @@
 @import "tailwindcss";
 
-@theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* Atriva design tokens (from the UX design HTML): zinc surfaces, near-black
+   ink, blue accent, amber/green/red semantics. */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --color-brand-bg: #f4f4f5;
+  --color-brand-card: #ffffff;
+  --color-brand-ink: #09090b;
+  --color-brand-muted: #71717a;
+  --color-brand-faint: #a1a1aa;
+  --color-brand-line: #e4e4e7;
+  --color-brand-blue: #2563eb;
+  --color-brand-amber: #f59e0b;
+  --color-brand-green: #10b981;
+  --color-brand-red: #ef4444;
 }
 
 body {
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+/* Financial figures align in columns */
+.tnum {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Application-form field widths (set in the Customer Onboarding Form

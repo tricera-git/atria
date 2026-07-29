@@ -4,6 +4,7 @@ import { getAuthContext, getStaffContext } from "@/server/context";
 import { getActiveTenant } from "@/server/tenant-context";
 import { logoutAction } from "@/app/login/actions";
 import { AdminNav } from "./admin-nav";
+import { AdminTopbar } from "./admin-topbar";
 
 export default async function AdminLayout({
   children,
@@ -31,27 +32,57 @@ export default async function AdminLayout({
     );
   }
 
+  const initials = ctx.user.name
+    .split(/\s+/)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
   return (
     <div className="flex min-h-screen flex-1">
-      <aside className="flex w-60 flex-col border-r border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-4 py-4">
-          <div className="text-sm font-semibold">
-            {tenant.branding?.storefrontName ?? tenant.name}
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-brand-line bg-white lg:flex">
+        <div className="flex h-16 items-center px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-ink">
+              <span className="text-[13px] font-bold text-white">
+                {(tenant.branding?.storefrontName ?? tenant.name)[0]}
+              </span>
+            </div>
+            <span className="truncate text-[15px] font-semibold tracking-tight">
+              {tenant.branding?.storefrontName ?? tenant.name}
+            </span>
           </div>
-          <div className="text-xs text-slate-500">Tenant Admin</div>
         </div>
         <AdminNav />
-        <div className="border-t border-slate-200 p-4 text-xs text-slate-500">
-          <div className="truncate font-medium text-slate-700">
-            {ctx.user.name}
+        <div className="border-t border-brand-line p-3">
+          <div className="flex items-center gap-3 rounded-md px-3 py-2">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-bg text-[11px] font-semibold text-brand-muted">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-medium">{ctx.user.name}</p>
+              <p className="truncate text-[11px] text-brand-faint">
+                {ctx.membership.role.name}
+              </p>
+            </div>
+            <form action={logoutAction}>
+              <button
+                className="text-[11px] text-brand-muted underline hover:text-brand-ink"
+                title="Sign out"
+              >
+                Sign out
+              </button>
+            </form>
           </div>
-          <div className="mb-2 truncate">{ctx.membership.role.name}</div>
-          <form action={logoutAction}>
-            <button className="underline hover:text-slate-700">Sign out</button>
-          </form>
         </div>
       </aside>
-      <main className="flex-1 p-8">{children}</main>
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <AdminTopbar />
+        <main className="mx-auto w-full max-w-[1400px] flex-1 p-6 lg:p-8">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
@@ -59,9 +90,9 @@ export default async function AdminLayout({
 function CenteredNotice({ message }: { message: string }) {
   return (
     <main className="flex min-h-screen flex-1 items-center justify-center p-6">
-      <div className="max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center shadow-sm">
-        <p className="text-sm text-slate-700">{message}</p>
-        <Link href="/login" className="mt-3 inline-block text-sm underline">
+      <div className="max-w-md rounded-xl border border-brand-line bg-white p-6 text-center">
+        <p className="text-[13px] text-brand-ink">{message}</p>
+        <Link href="/login" className="mt-3 inline-block text-[13px] underline">
           Back to sign in
         </Link>
       </div>
