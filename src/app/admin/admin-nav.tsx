@@ -34,28 +34,46 @@ interface NavChild {
   href: string;
   label: string;
   icon: Icon;
+  // Visible when the user holds ANY of these permissions (empty = everyone)
+  anyOf?: string[];
 }
 
 interface NavItem {
   href?: string;
   label: string;
   icon: Icon;
+  anyOf?: string[];
   children?: NavChild[];
 }
 
 const NAV: NavItem[] = [
   { href: "/admin", label: "Dashboard", icon: SquaresFourIcon },
   { href: "/admin/orders", label: "Orders", icon: ReceiptIcon },
-  { href: "/admin/reports", label: "Reports", icon: ChartBarIcon },
+  { href: "/admin/reports", label: "Reports", icon: ChartBarIcon, anyOf: ["reports:view"] },
   {
     href: "/admin/customers",
     label: "Customers",
     icon: UsersIcon,
     children: [
-      { href: "/admin/applications", label: "Applications", icon: FileTextIcon },
-      { href: "/admin/loyalty", label: "Loyalty", icon: MedalIcon },
-      { href: "/admin/sales", label: "Sales", icon: ChartLineUpIcon },
-      { href: "/admin/sales/commissions", label: "Commissions", icon: CoinsIcon },
+      {
+        href: "/admin/applications",
+        label: "Applications",
+        icon: FileTextIcon,
+        anyOf: ["customers:approve", "customers:manage"],
+      },
+      { href: "/admin/loyalty", label: "Loyalty", icon: MedalIcon, anyOf: ["loyalty:manage"] },
+      {
+        href: "/admin/sales",
+        label: "Sales",
+        icon: ChartLineUpIcon,
+        anyOf: ["sales_orders:manage", "customers:manage"],
+      },
+      {
+        href: "/admin/sales/commissions",
+        label: "Commissions",
+        icon: CoinsIcon,
+        anyOf: ["reports:view"],
+      },
     ],
   },
   {
@@ -63,25 +81,70 @@ const NAV: NavItem[] = [
     icon: PackageIcon,
     children: [
       { href: "/admin/catalog", label: "Products", icon: StorefrontIcon },
-      { href: "/admin/pricing", label: "Price Rules", icon: TagIcon },
-      { href: "/admin/purchasing", label: "Purchasing", icon: TruckIcon },
+      {
+        href: "/admin/pricing",
+        label: "Price Rules",
+        icon: TagIcon,
+        anyOf: ["pricing:control", "sales_orders:manage"],
+      },
+      {
+        href: "/admin/purchasing",
+        label: "Purchasing",
+        icon: TruckIcon,
+        anyOf: ["catalog:manage", "inventory:manage"],
+      },
     ],
   },
   {
     href: "/admin/settings",
     label: "Settings",
     icon: GearIcon,
+    anyOf: ["settings:manage"],
     children: [
-      { href: "/admin/staff", label: "Users", icon: UserIcon },
-      { href: "/admin/roles", label: "Roles & Permissions", icon: ShieldIcon },
-      { href: "/admin/settings/onboarding", label: "Onboarding", icon: RowsIcon },
-      { href: "/admin/settings/policies", label: "Policies", icon: ClipboardTextIcon },
-      { href: "/admin/settings/automations", label: "Automations", icon: LightningIcon },
-      { href: "/admin/settings/integrations", label: "Integrations", icon: PlugsIcon },
-      { href: "/admin/audit", label: "Audit Log", icon: MagnifyingGlassIcon },
+      { href: "/admin/staff", label: "Users", icon: UserIcon, anyOf: ["staff:manage"] },
+      {
+        href: "/admin/roles",
+        label: "Roles & Permissions",
+        icon: ShieldIcon,
+        anyOf: ["staff:manage"],
+      },
+      {
+        href: "/admin/settings/onboarding",
+        label: "Onboarding",
+        icon: RowsIcon,
+        anyOf: ["settings:manage"],
+      },
+      {
+        href: "/admin/settings/policies",
+        label: "Policies",
+        icon: ClipboardTextIcon,
+        anyOf: ["settings:manage"],
+      },
+      {
+        href: "/admin/settings/automations",
+        label: "Automations",
+        icon: LightningIcon,
+        anyOf: ["automations:manage"],
+      },
+      {
+        href: "/admin/settings/integrations",
+        label: "Integrations",
+        icon: PlugsIcon,
+        anyOf: ["settings:manage", "api_keys:manage", "webhooks:manage"],
+      },
+      {
+        href: "/admin/audit",
+        label: "Audit Log",
+        icon: MagnifyingGlassIcon,
+        anyOf: ["reports:view"],
+      },
     ],
   },
 ];
+
+function allowed(anyOf: string[] | undefined, permissions: Set<string>): boolean {
+  return !anyOf || anyOf.some((key) => permissions.has(key));
+}
 
 // Longest matching href wins so nested pages highlight their own entry.
 export function activeNavHref(pathname: string): string | undefined {
@@ -115,9 +178,17 @@ export function navTrailFor(pathname: string): string[] {
   return ["Dashboard"];
 }
 
-export function AdminNav() {
+export function AdminNav({ permissions }: { permissions: string[] }) {
   const pathname = usePathname();
   const activeHref = activeNavHref(pathname);
+  const held = new Set(permissions);
+  const visible = NAV.map((item) => ({
+    ...item,
+    children: item.children?.filter((child) => allowed(child.anyOf, held)),
+  })).filter(
+    (item) =>
+      allowed(item.anyOf, held) || (item.children && item.children.length > 0),
+  );
 
   const rowClass = (href: string | undefined, indent: boolean) =>
     `flex items-center gap-3 rounded-md py-2 text-[13px] transition-colors ${
@@ -130,11 +201,12 @@ export function AdminNav() {
 
   return (
     <nav className="no-scrollbar flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
-      {NAV.map((item) => {
+      {visible.map((item) => {
         const ItemIcon = item.icon;
+        const parentUsable = allowed(item.anyOf, held);
         return (
           <div key={item.label}>
-            {item.href ? (
+            {item.href && parentUsable ? (
               <Link href={item.href} className={rowClass(item.href, false)}>
                 <ItemIcon size={16} />
                 {item.label}

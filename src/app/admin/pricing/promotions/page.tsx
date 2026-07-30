@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireTenantStaff } from "@/server/context";
+import { requireTenantStaffAny } from "@/server/context";
 import {
   Card,
   ErrorNotice,
@@ -19,7 +19,7 @@ export default async function PromotionsPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const ctx = await requireTenantStaff("pricing:control");
+  const ctx = await requireTenantStaffAny("pricing:control", "sales_orders:manage");
   const params = await searchParams;
   const [promotions, skus, families, tiers, organizations] = await Promise.all([
     prisma.promotion.findMany({

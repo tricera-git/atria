@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireTenantStaff } from "@/server/context";
+import { requireTenantStaffAny } from "@/server/context";
 import {
   Card,
   StatusBadge,
@@ -26,7 +26,7 @@ export default async function ApplicationsPage({
 }: {
   searchParams: Promise<{ filter?: string }>;
 }) {
-  const ctx = await requireTenantStaff();
+  const ctx = await requireTenantStaffAny("customers:approve", "customers:manage");
   const params = await searchParams;
   const filter = FILTERS.find((f) => f.key === params.filter) ?? FILTERS[0];
   const applications = await prisma.application.findMany({

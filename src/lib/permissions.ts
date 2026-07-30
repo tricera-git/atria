@@ -56,6 +56,7 @@ export const ROLE_TEMPLATES: {
       "fulfillment:manage",
       "refunds:manage",
       "store_credit:manage",
+      "loyalty:manage",
       "reports:view",
     ],
   },

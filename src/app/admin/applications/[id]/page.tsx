@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requireTenantStaff } from "@/server/context";
+import { requireTenantStaffAny } from "@/server/context";
 import {
   Card,
   ErrorNotice,
@@ -23,7 +23,7 @@ export default async function ApplicationDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string }>;
 }) {
-  const ctx = await requireTenantStaff();
+  const ctx = await requireTenantStaffAny("customers:approve", "customers:manage");
   const { id } = await params;
   const query = await searchParams;
   const application = await prisma.application.findFirst({

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireTenantStaff } from "@/server/context";
+import { requireTenantStaffAny } from "@/server/context";
 import { applyDueScheduledPriceChanges } from "@/server/pricing-admin";
 import {
   Card,
@@ -19,7 +19,7 @@ export default async function PriceRulesPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const ctx = await requireTenantStaff("pricing:control");
+  const ctx = await requireTenantStaffAny("pricing:control", "sales_orders:manage");
   const params = await searchParams;
   // Lazily apply any due scheduled changes when staff open pricing (worker in Phase H)
   await applyDueScheduledPriceChanges(ctx.tenant.id, null);

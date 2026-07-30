@@ -54,7 +54,7 @@ export default async function AdminLayout({
             </span>
           </div>
         </div>
-        <AdminNav />
+        <AdminNav permissions={Array.from(ctx.permissions)} />
         <div className="border-t border-brand-line p-3">
           <div className="flex items-center gap-3 rounded-md px-3 py-2">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-bg text-[11px] font-semibold text-brand-muted">

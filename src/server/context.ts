@@ -113,3 +113,18 @@ export async function requireTenantStaff(
   }
   return ctx;
 }
+
+// View-page guard where more than one role legitimately has read access
+// (e.g. pricing screens are viewable by Sales, editable only with
+// pricing:control). Mutating actions must keep single-permission guards.
+export async function requireTenantStaffAny(
+  ...permissions: PermissionKey[]
+): Promise<StaffContext> {
+  const ctx = await requireTenantStaff();
+  if (permissions.length && !permissions.some((key) => ctx.can(key))) {
+    throw new ForbiddenError(
+      "You do not have permission to view this page.",
+    );
+  }
+  return ctx;
+}
