@@ -1,16 +1,20 @@
-# Gatehouse — Gated B2B Commerce Platform
+# Atriva — Gated B2B Commerce Platform
 
-Multi-tenant, approval-based B2B eCommerce platform. First tenant: **FYF Medical**.
-Built per the FYF Gated Commerce Build Codex; the platform itself is
-tenant-neutral (a future "Bill's Marine Supply" runs fully isolated on the same
-deployment).
+Multi-tenant, approval-based B2B eCommerce platform (working name Gatehouse).
+First tenant: **FYF Medical**. Built per the FYF Gated Commerce Build Codex;
+the platform itself is tenant-neutral (a future "Bill's Marine Supply" runs
+fully isolated on the same deployment).
 
-**Status: Phase G (Growth) complete** — Phases A–F plus growth: the loyalty
-ledger (earn with accelerators, FIFO redemption at checkout, per-event
-12-month expiry, refund reversal), complementary recommendations,
-quotes/preloaded carts, sales-rep order entry with attribution and
-assigned-account visibility, customer health metrics, and tax exemption
-certificates.
+**Status: all codex phases (A–I) complete**, in the Atriva design language:
+onboarding applications with a drag-and-drop form builder, catalog with lots &
+COAs, tier/negotiated/quantity/promo pricing, checkout with store credit +
+loyalty redemption, fulfillment (shipments, cancellations, returns/RMA,
+refunds), loyalty with accelerators and a reward catalog, quotes and sales-rep
+attribution with commissions & payout batches, automations (trigger →
+conditions → actions), REST API v1 + webhooks, external inventory sync,
+purchasing (vendors, POs, receiving), an 8-report suite with CSV export, a
+dedicated sales-rep portal at `/sales`, and permission-aware navigation for
+every role. 109 vitest tests.
 
 ## Stack
 
@@ -75,14 +79,18 @@ tenant-scoped.
 ## Development
 
 ```bash
-# Postgres (Docker)
-docker start fyf-pg   # postgres:16 on localhost:5435, db fyf_dev
+# Postgres (Docker) — first time on a machine:
+docker run -d --name fyf-pg -p 5435:5432 \
+  -e POSTGRES_PASSWORD=fyf_dev_pw -e POSTGRES_DB=fyf_dev postgres:16
+docker exec fyf-pg psql -U postgres -c "CREATE DATABASE fyf_shadow;"  # for prisma migrate diff
+# thereafter just: docker start fyf-pg
 
-cp .env.example .env  # DATABASE_URL etc.
-npm install
-npx prisma migrate dev   # apply migrations + generate client
-npm run seed             # idempotent dev seed
+cp .env.example .env         # DATABASE_URL etc.
+npm install                  # postinstall runs prisma generate
+npx prisma migrate deploy    # apply all migrations
+npm run seed                 # idempotent dev seed
 npm run dev
+npm run worker               # optional second terminal: webhooks, scheduled jobs, heartbeat
 ```
 
 - Platform admin: http://localhost:3000/platform — `cfisk@tricera.io`
